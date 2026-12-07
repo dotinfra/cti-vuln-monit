@@ -25,7 +25,8 @@ concurrency:
 jobs:
   build:
     name: Build documentation site
-    runs-on: ubuntu-latest
+    # Lightweight (mkdocs build of a few pages): single-CPU slim runner is enough.
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -43,7 +44,8 @@ jobs:
     name: Publish docs to the gh-pages branch
     needs: build
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    # Lightweight (mkdocs build + git push to gh-pages): slim runner is enough.
+    runs-on: ubuntu-slim
     permissions:
       contents: write
     steps:

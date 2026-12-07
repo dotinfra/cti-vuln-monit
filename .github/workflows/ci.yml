@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    # Lightweight (ruff only): single-CPU slim runner is enough.
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
@@ -26,7 +27,7 @@ jobs:
         run: ruff check .
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
@@ -41,7 +42,7 @@ jobs:
     # Image build only on the default branch; PRs stay light (lint/test/helm/mcp).
     # The push to GHCR happens in release.yml on semver tags (vX.Y.Z).
     if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: docker/setup-buildx-action@v4.4.1
@@ -56,7 +57,8 @@ jobs:
           cache-to: type=gha,mode=max
 
   helm:
-    runs-on: ubuntu-latest
+    # Lightweight (helm lint/template only): single-CPU slim runner is enough.
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: azure/setup-helm@v5.1.0
@@ -66,7 +68,7 @@ jobs:
         run: helm template cti deploy/helm/cti-vuln-monit > /dev/null
 
   mcp:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0

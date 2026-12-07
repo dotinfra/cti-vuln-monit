@@ -29,7 +29,7 @@ env:
 jobs:
   validate:
     name: Validate semver tag
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -51,18 +51,16 @@ jobs:
         include:
           - platform: linux/amd64
             arch: amd64
+            runner: ubuntu-26.04
           - platform: linux/arm64
             arch: arm64
-    runs-on: ubuntu-latest
+            runner: ubuntu-26.04-arm
+    # Native build per arch: no qemu emulation needed on the arm64 runner.
+    runs-on: ${{ matrix.runner }}
     env:
       VERSION: ${{ needs.validate.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
-
-      # arm64 is built under qemu emulation on the amd64 runner
-      - uses: docker/setup-qemu-action@v4.4.0
-        with:
-          platforms: arm64
 
       - name: Login to GHCR (podman, preinstalled on ubuntu runners)
         run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -91,7 +89,8 @@ jobs:
   manifest:
     name: Publish multi-arch tags and attach the SBOM attestation
     needs: [validate, docker]
-    runs-on: ubuntu-latest
+    # podman + skopeo are preinstalled on the full ubuntu image, not on ubuntu-slim.
+    runs-on: ubuntu-26.04
     permissions:
       packages: write
       id-token: write
@@ -143,7 +142,7 @@ jobs:
   release:
     name: Package chart, create the release and publish the chart repo
     needs: validate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7.0.1
         with:
