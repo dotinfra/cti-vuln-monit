@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -13,6 +14,8 @@ from ..db.models import Alert, Asset, Match, Notification, Vulnerability
 from ..metrics import get_metrics, record_db_gauges
 from ..scheduler import reload_inventory as reload_inventory_full
 from .auth import require_token
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -292,7 +295,11 @@ def admin_snapshot(request: Request) -> dict:
         key = snapshot_sqlite(request.app.state.settings)
     except FileNotFoundError:
         raise HTTPException(status_code=503, detail="database file not found") from None
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"snapshot failed: {exc}") from None
+    except Exception:  # noqa: BLE001
+        # Never echo str(exc) in the response: a storage exception can embed
+        # the endpoint, bucket or signed-request details (information exposure
+        # flagged by CodeQL). Full detail goes to the server logs only.
+        logger.exception("snapshot failed")
+        raise HTTPException(status_code=502, detail="snapshot failed") from None
     get_metrics().inc_counter("cti_admin_actions_total", {"action": "snapshot"})
     return {"snapshot": key}

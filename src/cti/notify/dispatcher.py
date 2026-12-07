@@ -53,6 +53,23 @@ def build_body(
     return "\n".join(lines)
 
 
+def _public_error(exc: Exception) -> str:
+    """Client-safe error text: exception type + provider HTTP status if any.
+
+    Never the raw str(exc): provider exceptions can embed the request URL
+    (e.g. the SMS API key in the query string of the Free Mobile endpoint) or
+    internal hosts/paths, and Notification.error is served back by
+    GET /v1/alerts/{id} — echoing it is an information exposure (CodeQL
+    flags it). The full detail stays in the server logs.
+    """
+    code = getattr(exc, "status_code", None)
+    if code is None:
+        response = getattr(exc, "response", None)  # httpx.HTTPError
+        code = getattr(response, "status_code", None)
+    suffix = f" (HTTP {code})" if code else ""
+    return f"{type(exc).__name__}{suffix}"
+
+
 def _record(
     session: Session,
     alert: Alert,
@@ -120,14 +137,14 @@ def _send(session, settings, channel, alert, vuln, asset, decision, ai) -> None:
             )
         else:
             logger.error("SMS rejected for alert %s: %s", alert.id, exc)
-        _record(session, alert, channel, "failed", error=str(exc)[:500])
+        _record(session, alert, channel, "failed", error=_public_error(exc))
         if retryable and provider == "sms" and alert.priority == "P0":
             # 402 fallback: send the email reminder immediately instead of
             # waiting for the normal P0 email, and note the fallback in the row.
-            _send_email_fallback(session, settings, alert, subject, body, reason=str(exc))
+            _send_email_fallback(session, settings, alert, subject, body, reason=_public_error(exc))
     except Exception as exc:  # noqa: BLE001 - a failing channel must never break dispatch
         logger.exception("%s notification failed for alert %s", channel, alert.id)
-        _record(session, alert, channel, "failed", error=str(exc)[:500])
+        _record(session, alert, channel, "failed", error=_public_error(exc))
 
 
 def _send_email_fallback(
@@ -146,7 +163,7 @@ def _send_email_fallback(
         )
     except Exception as exc:  # noqa: BLE001
         logger.exception("email fallback failed for alert %s", alert.id)
-        _record(session, alert, "email", "failed", error=str(exc)[:500])
+        _record(session, alert, "email", "failed", error=_public_error(exc))
 
 
 def dispatch_alert(
@@ -211,7 +228,7 @@ def send_test_notifications(settings: Settings) -> dict:
         }
     except Exception as exc:  # noqa: BLE001 - a failing channel must not block the other
         logger.warning("test SMS failed: %s", exc)
-        results["sms"] = {"status": "failed", "error": str(exc)[:500]}
+        results["sms"] = {"status": "failed", "error": _public_error(exc)}
     subject = f"cti-vuln-monit test email (app v{__version__})"
     body = (
         "Test email from cti-vuln-monit — notification channel check.\n\n"
@@ -227,7 +244,7 @@ def send_test_notifications(settings: Settings) -> dict:
         }
     except Exception as exc:  # noqa: BLE001
         logger.warning("test email failed: %s", exc)
-        results["email"] = {"status": "failed", "error": str(exc)[:500]}
+        results["email"] = {"status": "failed", "error": _public_error(exc)}
     for channel, res in results.items():
         get_metrics().inc_counter(
             "cti_test_notifications_total", {"channel": channel, "status": res["status"]}

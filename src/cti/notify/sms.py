@@ -25,11 +25,17 @@ FREE_MOBILE_ENDPOINT = "https://smsapi.free-mobile.fr/sendmsg"
 
 
 class SmsError(Exception):
-    """SMS send failure with an operator-facing message and a retryable flag."""
+    """SMS send failure with an operator-facing message and a retryable flag.
 
-    def __init__(self, message: str, retryable: bool = False):
+    status_code carries the provider HTTP status (402/403/...) so the API can
+    report a client-safe error (type + status) without echoing str(exc), which
+    may embed the request URL — including the API key in the query string.
+    """
+
+    def __init__(self, message: str, retryable: bool = False, status_code: int | None = None):
         super().__init__(message)
         self.retryable = retryable
+        self.status_code = status_code
 
 
 def _send_free_mobile(settings: Settings, body: str) -> str:
@@ -45,6 +51,7 @@ def _send_free_mobile(settings: Settings, body: str) -> str:
                 "Free Mobile SMS rate limited (402): quota exceeded, "
                 "retry scheduled; check the email fallback",
                 retryable=True,
+                status_code=402,
             )
         if response.status_code == 403:
             raise SmsError(
@@ -52,6 +59,7 @@ def _send_free_mobile(settings: Settings, body: str) -> str:
                 "'Notifications par SMS' option is not activated on the "
                 "subscription (Gérer mes options)",
                 retryable=False,
+                status_code=403,
             )
         response.raise_for_status()
     # The Free Mobile API answers 200 without any message identifier (issue

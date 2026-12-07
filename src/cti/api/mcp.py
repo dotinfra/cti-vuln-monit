@@ -28,7 +28,8 @@ def _make_mcp_server():
 
         return MCPServer("cti-vuln-monit"), None
     except ImportError as exc:
-        return None, str(exc)
+        # Type name only, never str(exc): the message can embed local paths.
+        return None, f"mcp import failed: {type(exc).__name__}"
 
 
 def build_mcp_app(session_factory, settings) -> Any | None:

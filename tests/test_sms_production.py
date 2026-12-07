@@ -137,8 +137,10 @@ def test_sms_402_email_fallback_recorded(session, settings, monkeypatch, caplog)
         select(Notification).where(Notification.channel == "sms")
     )
     assert sms_row.status == "failed"
-    assert "rate limited" in sms_row.error
-    assert "email fallback" in sms_row.error or "402" in sms_row.error
+    # Client-safe error: type + provider status only, never the raw exception
+    # message (it can embed the request URL / SMS API key — CodeQL finding).
+    assert sms_row.error == "SmsError (HTTP 402)"
+    assert "rate limited" in caplog.text  # full detail stays in the server logs
 
     email_rows = list(
         session.scalars(select(Notification).where(Notification.channel == "email"))
@@ -187,7 +189,9 @@ def test_sms_403_recorded_and_pipeline_continues(session, settings, monkeypatch)
 
     sms_row = session.scalar(select(Notification).where(Notification.channel == "sms"))
     assert sms_row.status == "failed"
-    assert "option is not activated" in sms_row.error
+    # sanitized: type + HTTP status only (the detailed operator message is in
+    # the server logs, not in the API-served Notification.error)
+    assert sms_row.error == "SmsError (HTTP 403)"
 
     email_row = session.scalar(
         select(Notification).where(Notification.channel == "email")

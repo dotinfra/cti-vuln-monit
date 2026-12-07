@@ -410,7 +410,7 @@ def test_test_notifications_channel_failure_is_reported_not_raised(client, monke
     from cti.notify.sms import SmsError
 
     def broken_sms(settings, body):
-        raise SmsError("Free Mobile SMS rejected (403): wrong credentials")
+        raise SmsError("Free Mobile SMS rejected (403): wrong credentials", status_code=403)
 
     monkeypatch.setattr(dispatcher.sms_channel, "send_sms", broken_sms)
     monkeypatch.setattr(
@@ -421,6 +421,10 @@ def test_test_notifications_channel_failure_is_reported_not_raised(client, monke
     body = response.json()
     assert body["sms"]["status"] == "failed"
     assert "403" in body["sms"]["error"]
+    # CodeQL information-exposure: the raw exception message must not be
+    # echoed to the client (it can embed the request URL / credentials).
+    assert "wrong credentials" not in body["sms"]["error"]
+    assert body["sms"]["error"] == "SmsError (HTTP 403)"
     assert body["email"]["status"] == "sent"
 
 
