@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="canonical" href="https://dotinfra.github.io/cti-vuln-monit/usage/" />
+      <link rel="shortcut icon" href="../img/favicon.ico" />
+    <title>Usage - cti-vuln-monit</title>
+    <link rel="stylesheet" href="../css/theme.css" />
+    <link rel="stylesheet" href="../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Usage";
+        var mkdocs_page_input_path = "usage.md";
+        var mkdocs_page_url = "/cti-vuln-monit/usage/";
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href=".." class="icon icon-home"> cti-vuln-monit
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="..">Overview</a>
+                </li>
+              </ul>
+              <ul class="current">
+                <li class="toctree-l1 current"><a class="reference internal current" href="#">Usage</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#1-deploy">1. Deploy</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#2-rest-api">2. REST API</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#3-mcp-server-ask-your-ai-assistant-is-my-stack-affected">3. MCP server (ask your AI assistant "is my stack affected?")</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#4-inventory-tier-a">4. Inventory (Tier A)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5-webhooks-push-findings-from-a-scanner">5. Webhooks (push findings from a scanner)</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#6-notifications">6. Notifications</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#7-cli-operations">7. CLI operations</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#8-local-development">8. Local development</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#9-ci-lockfile-and-image">9. CI, lockfile and image</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#10-observability-scaleway-cockpit">10. Observability (Scaleway Cockpit)</a>
+    </li>
+    </ul>
+                </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../architecture/">Architecture</a>
+                </li>
+              </ul>
+              <ul>
+                <li class="toctree-l1"><a class="reference internal" href="../prd/">PRD</a>
+                </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="..">cti-vuln-monit</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href=".." class="icon icon-home" aria-label="Docs"></a></li>
+      <li class="breadcrumb-item active">Usage</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/dotinfra/cti-vuln-monit/edit/master/docs/usage.md" class="icon icon-github"> Edit on GitHub</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="usage-guide-cti-vuln-monit">Usage guide — cti-vuln-monit</h1>
+<p>Day-to-day operations: deploy, query, maintain the inventory, push webhooks,
+operate the CLI. Product/architecture references stay in <a href="../prd/">prd.md</a> and
+<a href="../architecture/">architecture.md</a>.</p>
+<h2 id="1-deploy">1. Deploy</h2>
+<p>Prerequisites (applied once, e.g. with Terraform): namespace <code>cti</code>, secret
+<code>cti-credentials</code> (S3 + SMTP + generated <code>CTI_API_TOKEN</code> / <code>CTI_WEBHOOK_SECRET</code>
++ SMS), pull secret if the registry is private, the S3 bucket, and the DNS
+record + TLS certificate for the ingress host. All environment-specific values
+(bucket, host, registry, addresses, inventory, external secret names) live in
+your own environment values file (e.g. a private <code>values-prod.yaml</code> kept out
+of the repository — it is gitignored; the committed <code>values.yaml</code> is the
+provider-neutral default).</p>
+<p>The container image is published to GHCR by the release workflow (see section
+9); there is no manual push anymore.</p>
+<pre><code class="language-bash">helm repo add cti-vuln-monit https://dotinfra.github.io/cti-vuln-monit
+helm upgrade --install cti-vuln-monit cti-vuln-monit/cti-vuln-monit \
+  --namespace cti --create-namespace \
+  -f my-prod-values.yaml
+</code></pre>
+<p>The app is served at <code>https://&lt;ingress-host&gt;</code> (TLS termination depends on your
+setup). Only the secrets that are not in an external secret are passed with
+<code>--set-string</code>; every other credential comes from the provisioned
+<code>cti-credentials</code> secret (<code>externalSecretName</code> in the values file), and the
+third-party API keys (<code>CTI_MISTRAL_API_KEY</code>, <code>CTI_NVD_API_KEY</code>) from the
+<code>cti-external-api-keys</code> secret (<code>externalApiKeysSecretName</code>).</p>
+<p>Egress is restricted by the chart (issue #13): a vanilla NetworkPolicy
+(<code>templates/networkpolicy.yaml</code>) allows only kube-dns plus HTTPS (443) and SMTP
+(587/2465) ports. Kapsule runs <strong>Calico</strong> (not Cilium), which cannot filter
+egress by DNS name, so the host allowlist is documented in
+<code>networkPolicy.hosts</code> in values.yaml: NVD, CISA KEV, FIRST EPSS, OSV.dev,
+CERT-FR, <code>api.mistral.ai</code>, <code>smsapi.free-mobile.fr</code>, <code>s3.fr-par.scw.cloud</code>,
+<code>smtp.tem.scaleway.com</code>.</p>
+<p>Optional NVD API key: request a free one at
+https://nvd.nist.gov/developers/request-an-api-key and pass it with
+<code>--set-string secrets.nvdApiKey=...</code> (env <code>CTI_NVD_API_KEY</code>). It raises the NVD
+API 2.0 rate limit from ~5 to 50 requests/30 s; without it the connector runs
+anonymously and backs off on 429.</p>
+<p>Retrieve the API token (REST + MCP bearer):</p>
+<pre><code class="language-bash">kubectl get secret cti-credentials -n cti -o jsonpath='{.data.CTI_API_TOKEN}' | base64 -d
+</code></pre>
+<h2 id="2-rest-api">2. REST API</h2>
+<p>Base URL: <code>https://&lt;ingress-host&gt;</code>. Auth: <code>Authorization: Bearer &lt;CTI_API_TOKEN&gt;</code>
+(same token for REST and MCP). <code>GET /v1/health</code> and <code>GET /v1/version</code> are public;
+<code>GET /metrics</code> requires the bearer token (the metrics reveal internal posture:
+alert counts, versions, API routes).</p>
+<pre><code class="language-bash">TOKEN=$(kubectl get secret cti-credentials -n cti -o jsonpath='{.data.CTI_API_TOKEN}' | base64 -d)
+BASE=https://&lt;ingress-host&gt;
+
+curl -s -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/health&quot;
+# app / image / chart versions (app from src/cti/__init__.py, image+chart from Chart.yaml)
+curl -s &quot;$BASE/v1/version&quot;
+# KEV-listed, internet-exploitable, seen in the last 24 h, top 20 by default
+curl -s -H &quot;Authorization: Bearer $TOKEN&quot; \
+  &quot;$BASE/v1/vulnerabilities?kev=true&amp;http_exploitable=true&amp;since=2026-11-30T00:00:00Z&amp;limit=20&quot;
+# CVEs matched against one asset, with active P0/P1 alerts
+curl -s -H &quot;Authorization: Bearer $TOKEN&quot; \
+  &quot;$BASE/v1/vulnerabilities?asset=nextcloud&amp;priority=P0&quot;
+curl -s -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/assets&quot;
+# active alerts; candidates (unconfirmed keyword-only matches, issue #36) are
+# excluded by default — add confirmed_only=false to list them (kind=&quot;candidate&quot;)
+curl -s -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/alerts?limit=50&quot;
+curl -s -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/alerts?confirmed_only=false&amp;limit=50&quot;
+curl -s -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/alerts/42&quot;
+# reload the inventory without restarting the pod: re-correlates the scoped CVEs
+# (existing matches, last 30 days, KEV/CERT-FR — tune with CTI_REMATCH_WINDOW_DAYS,
+# 0 = full re-correlation) and returns counts
+curl -s -X POST -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/inventory/reload&quot;
+# immediate SQLite snapshot to Object Storage (the daily CronJob does the same at 03:30 UTC)
+curl -s -X POST -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/admin/snapshot&quot;
+# smoke-test the notification channels: one test SMS + one test email, per-channel results
+curl -s -X POST -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/admin/test-notifications&quot;
+</code></pre>
+<h2 id="3-mcp-server-ask-your-ai-assistant-is-my-stack-affected">3. MCP server (ask your AI assistant "is my stack affected?")</h2>
+<p>Mounted at <code>/mcp</code> (streamable HTTP), same bearer token. Claude Desktop /
+MCP client configuration:</p>
+<pre><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;cti-vuln-monit&quot;: {
+      &quot;type&quot;: &quot;streamable-http&quot;,
+      &quot;url&quot;: &quot;https://&lt;ingress-host&gt;/mcp&quot;,
+      &quot;headers&quot;: { &quot;Authorization&quot;: &quot;Bearer &lt;CTI_API_TOKEN&gt;&quot; }
+    }
+  }
+}
+</code></pre>
+<p>Tools: <code>query_vulnerabilities(cve_id, limit)</code>,
+<code>get_asset_exposure(asset_name, confirmed_only=true)</code>,
+<code>get_alert_history(cve_id)</code>, <code>reload_inventory()</code>, <code>test_notifications()</code>
+(sends one test SMS + one test email, returns per-channel results).</p>
+<p><code>get_asset_exposure</code> excludes unconfirmed keyword-only matches ("no inventory
+match", issue #36) from <code>alerts</code> by default and only counts them in
+<code>unconfirmed_candidates</code>; pass <code>confirmed_only=false</code> to list them as
+<code>kind="candidate"</code> entries.</p>
+<h2 id="4-inventory-tier-a">4. Inventory (Tier A)</h2>
+<p>The inventory is the <code>tierA.inventory</code> block of the Helm values:
+<code>values.yaml</code> holds a demo (web-01 PHP / api-01 Go), your private environment
+values file overrides it with the real stack. It is rendered into a ConfigMap
+(<code>templates/configmap.yaml</code>) mounted at <code>/app/inventory.yaml</code> — <strong>changing it
+is a values edit + <code>helm upgrade</code>, no image rebuild</strong>.</p>
+<p>Asset fields: <code>name</code>, <code>kind</code> (runtime|package|appliance), <code>identifiers.keywords</code>
+(fallback matching), <code>version_ranges</code> (per-technology version window),
+<code>exposure</code> (internet-facing|http-service|internal), <code>criticality</code>, <code>owner</code>.</p>
+<p><code>version_ranges</code> is matched at <strong>patch precision</strong> (SemVer versions, parsed as
+PEP 440 specifiers): pin the exact deployed version when it is known —
+<code>php: "==8.5.13"</code> — or keep a window (<code>nextcloud: "&gt;=35.0,&lt;36"</code>). The matching
+engine intersects this window with the CVE's affected version bounds (NVD CPE
+<code>versionStart*/versionEnd*</code>): a CVE that only affects versions outside the
+deployed window (e.g. already fixed by the running patch release, like PHP
+security releases) is filtered out instead of alerting. Filtering is
+conservative: missing or unparseable version info never suppresses an alert.
+When <code>identifiers.versions</code> lists exact deployed versions alongside a CPE,
+those exact versions take precedence over <code>version_ranges</code>.</p>
+<p>Priorities derive from exposure + KEV/CERT-FR + CVSS/EPSS
+(see architecture doc section 7): a KEV CVE on an internet-facing asset is P0
+(SMS + email), etc. After editing the values, <code>helm upgrade</code> rolls the pod
+(the Deployment carries a <code>checksum/config</code> annotation; the ConfigMap is
+mounted with <code>subPath</code>, so a running pod never sees the new file) and the next
+pipeline run picks the new inventory up. To apply a change <strong>without a
+restart</strong>, <code>POST /v1/inventory/reload</code> (or the MCP <code>reload_inventory()</code> tool)
+re-reads the mounted file <strong>and re-correlates the scoped CVEs</strong> against it
+(CVEs with an existing match, updated within <code>CTI_REMATCH_WINDOW_DAYS</code> — 30 by
+default, <code>0</code> = all — or KEV/CERT-FR flagged; older CVEs are re-evaluated by the
+regular pipeline runs as sources re-report them): matches are recomputed with
+the new version pins, alerts whose match no longer applies are superseded, and
+only new or escalated alerts notify (FR-6 dedup). The response returns the
+counts (<code>assets</code>, <code>vulnerabilities</code>, <code>matches</code>, <code>superseded_alerts</code>,
+<code>removed_matches</code>, <code>notified</code>).</p>
+<h2 id="5-webhooks-push-findings-from-a-scanner">5. Webhooks (push findings from a scanner)</h2>
+<p><code>POST /v1/webhooks/{source}</code> — acknowledged with HTTP 202 in under 5 s;
+processing is asynchronous. Auth: HMAC-SHA256, headers <code>x-timestamp</code> (unix
+seconds, 5-minute replay window) and <code>x-signature</code> =
+<code>HMAC_SHA256(webhook_secret, timestamp + "." + raw_body)</code>.</p>
+<pre><code class="language-bash">BODY='{&quot;schema&quot;:&quot;1.0&quot;,&quot;source&quot;:&quot;custom-scanner&quot;,&quot;findings&quot;:[{&quot;cve_id&quot;:&quot;CVE-2026-109618&quot;,&quot;asset&quot;:&quot;web-01&quot;,&quot;version&quot;:&quot;8.3.12&quot;}]}'
+TS=$(date +%s)
+SECRET=$(kubectl get secret cti-credentials -n cti -o jsonpath='{.data.CTI_WEBHOOK_SECRET}' | base64 -d)
+SIG=$(printf '%s.%s' &quot;$TS&quot; &quot;$BODY&quot; | openssl dgst -sha256 -hmac &quot;$SECRET&quot; -hex | awk '{print $2}')
+curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' -X POST \
+  -H &quot;x-timestamp: $TS&quot; -H &quot;x-signature: $SIG&quot; -H 'Content-Type: application/json' \
+  -d &quot;$BODY&quot; &quot;$BASE/v1/webhooks/custom-scanner&quot;
+</code></pre>
+<p>Schemas are declared in <code>tierA.rules.webhooks</code> (cve-report, cve-report-batch,
+osv); unknown schemas are stored raw and logged.</p>
+<h2 id="6-notifications">6. Notifications</h2>
+<ul>
+<li>P0: SMS (Free Mobile API, <code>CTI_SMS_USER</code>/<code>CTI_SMS_PASSWORD</code> in
+  <code>cti-credentials</code>) + immediate email.</li>
+<li>P1: immediate email. P2: daily digest (03:30 UTC snapshot; digest via
+  <code>cti digest</code> / scheduler).</li>
+<li>Email: Scaleway TEM relay <code>smtp.tem.scaleway.com</code>. Environment values
+  (sender/recipients, port 587 STARTTLS or 2465 implicit TLS) are set in the
+  your private environment values file; credentials come from the
+  <code>cti-credentials</code> secret (<code>CTI_SMTP_USER</code> = project ID, <code>CTI_SMTP_PASSWORD</code>
+  = IAM secret key).</li>
+<li>Dedup: one notification per (vulnerability, asset, priority); re-notify only
+  on escalation.</li>
+</ul>
+<h2 id="7-cli-operations">7. CLI operations</h2>
+<pre><code class="language-bash">python -m cti serve                  # API + scheduler + webhooks on :8080
+python -m cti run                    # one full ingestion + correlation pass
+python -m cti run --sources nvd kev  # restrict to some sources
+python -m cti digest                 # send the pending daily digest
+python -m cti snapshot               # SQLite snapshot to Object Storage
+python -m cti rebuild                # wipe Tier B and re-poll all sources
+python -m cti rebuild --from-archive # replay the Tier C archive instead (hot JSONL + cold tar.zst)
+python -m cti archive-consolidate    # bundle completed months into archive/cold/&lt;source&gt;-&lt;YYYY-MM&gt;.tar.zst
+python -m cti archive-consolidate --month 2026-10 --sources kev nvd  # one month only
+python -m cti bump-version 0.21.0    # set the version in the only two locations: src/cti/__init__.py and Chart.yaml (chart + image tag)
+python -m cti bump-version --check    # verify only (CI): exit 1 if app and chart/image versions disagree
+# full CVE re-correlation after an inventory change, run IN THE POD (no HTTP
+# gateway timeout) — the HTTP reload stays scoped to recent/matched/flagged CVEs:
+kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti rematch
+</code></pre>
+<p>After an inventory change in production: <code>helm upgrade</code> (the <code>checksum/config</code>
+annotation rolls the pod onto the new ConfigMap), then either
+<code>POST /v1/inventory/reload</code> (scoped, fast) or, for a full re-correlation,
+<code>kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti rematch</code>.</p>
+<h2 id="8-local-development">8. Local development</h2>
+<pre><code class="language-bash">pip install -e &quot;.[dev,s3,mcp]&quot;
+# extract the Tier A demo config from the chart values for local runs:
+yq '.tierA.inventory' deploy/helm/cti-vuln-monit/values.yaml &gt; inventory.yaml
+mkdir -p rules &amp;&amp; for r in keywords priority webhooks; do
+  yq &quot;.tierA.rules.$r&quot; deploy/helm/cti-vuln-monit/values.yaml &gt; &quot;rules/$r.yaml&quot;
+done
+pytest
+python -m cti run
+# or full parity with the prod image:
+podman compose up --build
+</code></pre>
+<h2 id="9-ci-lockfile-and-image">9. CI, lockfile and image</h2>
+<p>Dependencies are locked in <code>uv.lock</code> (<code>uv lock</code>, commit it; <code>uv sync --all-extras</code>
+reproduces the dev venv). The Docker image is built <strong>from the lockfile</strong>: the
+Dockerfile installs <code>uv</code> and runs <code>uv sync --locked --extra s3 --extra mcp</code>
+(<code>--locked</code> fails the build if <code>uv.lock</code> is stale), so the image ships exactly
+the locked versions.</p>
+<p>GitHub Actions on every push and PR: ruff, pytest, a Docker image build
+(<code>docker/build-push-action</code>, load only), helm lint + template, MCP smoke tests.
+Releases are SemVer tags (<code>vX.Y.Z</code>): the release workflow validates the tag,
+pushes the image to GHCR and publishes the Helm chart to the GitHub Pages
+repository (see README, <em>Releases</em>). <code>mistralai</code> is pinned <code>&gt;=3,&lt;4</code> (3.x =
+Speakeasy SDK, client import via <code>mistralai.client</code>).</p>
+<h2 id="10-observability-scaleway-cockpit">10. Observability (Scaleway Cockpit)</h2>
+<p>Business metrics (ingestion per source, pipeline runs, webhook ack latency,
+alerts, notifications, AI tokens, API/admin actions — full list in
+<a href="../architecture/">architecture.md</a> section 12.2) are served on <code>GET /metrics</code>
+(Prometheus text) and pushed to Scaleway Cockpit via Prometheus remote write.</p>
+<p>Enable the push once per environment:</p>
+<ol>
+<li>Scaleway console: Cockpit &gt; create a metrics data source (region fr-par),
+   then IAM &gt; create an application + API key whose policy grants the
+   <strong>Resource management &gt; Cockpit &gt; ObservabilityFullAccess</strong> permission set
+   (the Cockpit token resource is deprecated in favor of IAM auth). The data
+   source URL (Data sources tab) is the base URL; the remote-write push path is
+   <code>/api/v1/push</code> appended to it, e.g.
+   <code>https://&lt;data-source-id&gt;.metrics.cockpit.fr-par.scw.cloud/api/v1/push</code>.</li>
+<li>The environment values file sets the push URL (<code>CTI_COCKPIT_PUSH_URL</code>,
+   e.g. <code>https://&lt;data-source-id&gt;.metrics.cockpit.fr-par.scw.cloud/api/v1/push</code>);
+   add <code>CTI_COCKPIT_SECRET_KEY</code> (the IAM API key secret key) to the
+   provisioned <code>cti-credentials</code> secret (never in git), then
+   <code>helm upgrade</code>. Each push request sends the secret key in the <code>X-Auth-Token</code>
+   header — the only scheme the push endpoint accepts, see
+   <code>src/cti/metrics.py::CockpitPusher</code> (X-Scw-* signed requests get a 401
+   there). <code>CTI_COCKPIT_ACCESS_KEY</code> / <code>CTI_COCKPIT_PROJECT_ID</code> are accepted for
+   reference but not sent. The chart allowlists
+   <code>**.cockpit.fr-par.scw.cloud</code> in the documented egress host list, which covers
+   this data source. Push cadence: <code>CTI_COCKPIT_PUSH_INTERVAL_SECONDS</code>
+   (default 60 s); one-shot CLI passes flush once at the end.</li>
+<li>Verify: in the Cockpit Grafana, query <code>cti_metrics_push_total{status="ok"}</code>
+   (push self-check), <code>cti_webhook_ack_seconds</code> (p95 vs the 5 s NFR-5 budget),
+   <code>cti_source_last_success_timestamp_seconds</code> (per-source freshness),
+   <code>cti_ingestion_failures_total{source}</code>, <code>cti_notifications_total{status="failed"}</code>,
+   <code>cti_ai_tokens_used_today</code> (vs <code>cti_ai_daily_token_budget</code>). Locally, scrape
+   <code>curl -s -H "Authorization: Bearer $CTI_API_TOKEN" localhost:8080/metrics</code>
+   with no Cockpit configured.</li>
+</ol>
+<p>Ready-made dashboard: import
+<a href="https://github.com/dotinfra/cti-vuln-monit/blob/main/deploy/grafana/cti-vuln-monit-business-metrics.json">deploy/grafana/cti-vuln-monit-business-metrics.json</a>
+in the Cockpit Grafana (<strong>Dashboards &gt; Import &gt; Upload JSON file</strong>, then pick the
+Cockpit metrics data source for the <code>DS</code> variable). It covers ingestion per
+source (volume, failures, fetch p95, freshness age), pipeline runs, alerts by
+priority (current + rates), webhook ack quantiles against the 5 s budget,
+notifications per channel/status, AI token usage vs budget, and API/admin/push
+health. See <a href="https://github.com/dotinfra/cti-vuln-monit/blob/main/deploy/grafana/README.md">deploy/grafana/README.md</a>.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href=".." class="btn btn-neutral float-left" title="Overview"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../architecture/" class="btn btn-neutral float-right" title="Architecture">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/dotinfra/cti-vuln-monit" class="fa fa-github" style="color: #fcfcfc"> GitHub</a>
+        </span>
+    
+    
+      <span><a href=".." style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../architecture/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "..";</script>
+    <script src="../js/theme_extra.js"></script>
+    <script src="../js/theme.js"></script>
+      <script src="../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>
