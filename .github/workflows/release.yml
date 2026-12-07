@@ -150,7 +150,9 @@ jobs:
 
   release:
     name: Package chart, create the release and publish the chart repo
-    needs: validate
+    # The chart embeds the image tag (appVersion = <version>): publish it only
+    # after the images and the multi-arch manifest are pushed (manifest needs docker).
+    needs: [validate, manifest]
     runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7.0.1
