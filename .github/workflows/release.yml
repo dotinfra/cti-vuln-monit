@@ -131,6 +131,15 @@ jobs:
           digest="$(skopeo inspect --format '{{.Digest}}' "docker://${{ env.IMAGE }}:${{ env.VERSION }}")"
           echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
 
+      # actions/attest reads registry credentials only from ~/.docker/config.json
+      # (it ignores podman's auth.json): log in with docker before attesting.
+      - name: Login to GHCR via docker (credentials for actions/attest)
+        uses: docker/login-action@v3.2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Attach the SBOM to the image as an OCI attestation (GHCR referrer)
         uses: actions/attest@v4.2.2
         with:
