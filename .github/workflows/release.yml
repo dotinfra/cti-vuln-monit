@@ -67,7 +67,7 @@ jobs:
       - name: Login to GHCR (podman, preinstalled on ubuntu runners)
         run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Build, squash to a single layer, generate the SBOM, push
+      - name: Build, squash to a single layer, generate the SBOM
         run: |
           podman build \
             --platform ${{ matrix.platform }} \
@@ -75,8 +75,11 @@ jobs:
             --sbom=syft-spdx \
             --sbom-output sbom-${{ matrix.arch }}.spdx.json \
             --tag ${{ env.IMAGE }}:${{ env.VERSION }}-${{ matrix.arch }} \
-            --push \
             .
+
+      # `podman build` cannot push: push the tagged image in a separate step.
+      - name: Push the image to GHCR
+        run: podman push "${{ env.IMAGE }}:${{ env.VERSION }}-${{ matrix.arch }}"
 
       - name: Upload SBOM as a build artifact
         uses: actions/upload-artifact@v7.0.2

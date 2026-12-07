@@ -2,6 +2,9 @@
 
 Self-hosted cyber threat intelligence and vulnerability monitoring. Aggregates public vulnerability sources (NVD, CISA KEV, FIRST EPSS, OSV.dev, CERT-FR), correlates them with a declarative technology inventory, and delivers prioritized notifications — SMS for P0 emergencies, email for P1/P2 findings. An AI analyzer (Mistral, Pro subscription) enriches findings with relevance checks and summaries. Results are exposed via REST API and MCP, and incoming webhooks are accepted with a 5-second acknowledgment budget.
 
+Documentation: [dotinfra.github.io/cti-vuln-monit](https://dotinfra.github.io/cti-vuln-monit) —
+published on GitHub Pages from the same `gh-pages` branch that serves the Helm chart repository.
+
 Status: M0 skeleton — specification in [docs/prd.md](docs/prd.md) (v0.5) and [docs/architecture.md](docs/architecture.md) (v0.6).
 
 ## Quickstart
@@ -102,6 +105,9 @@ GitHub Actions runs ruff, pytest, a Docker image build, helm lint + template and
 MCP smoke tests on every push and PR (see [.github/workflows/ci.yml](.github/workflows/ci.yml));
 on SemVer tags (`vX.Y.Z`), [.github/workflows/release.yml](.github/workflows/release.yml)
 publishes the image to GHCR and the Helm chart to GitHub Pages (see *Releases* above).
+On every push/PR touching `docs/` or `mkdocs.yml`, [.github/workflows/docs.yaml](.github/workflows/docs.yaml)
+rebuilds the MkDocs site and publishes it to the root of the `gh-pages` branch — the GitHub
+Pages home page, alongside the Helm chart repository files (`index.yaml`, `*.tgz`).
 
 - Product requirements: [docs/prd.md](docs/prd.md)
 - Architecture: [docs/architecture.md](docs/architecture.md)

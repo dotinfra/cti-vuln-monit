@@ -12,5 +12,6 @@ build/
 .ruff_cache/
 data/
 .coverage
+site/
 # Production values (infra-specific, secrets-adjacent): kept OUT of the repo.
 deploy/helm/cti-vuln-monit/values-prod.yaml

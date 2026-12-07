@@ -279,10 +279,10 @@ Enable the push once per environment:
    with no Cockpit configured.
 
 Ready-made dashboard: import
-[deploy/grafana/cti-vuln-monit-business-metrics.json](../deploy/grafana/cti-vuln-monit-business-metrics.json)
+[deploy/grafana/cti-vuln-monit-business-metrics.json](https://github.com/dotinfra/cti-vuln-monit/blob/main/deploy/grafana/cti-vuln-monit-business-metrics.json)
 in the Cockpit Grafana (**Dashboards > Import > Upload JSON file**, then pick the
 Cockpit metrics data source for the `DS` variable). It covers ingestion per
 source (volume, failures, fetch p95, freshness age), pipeline runs, alerts by
 priority (current + rates), webhook ack quantiles against the 5 s budget,
 notifications per channel/status, AI token usage vs budget, and API/admin/push
-health. See [deploy/grafana/README.md](../deploy/grafana/README.md).
+health. See [deploy/grafana/README.md](https://github.com/dotinfra/cti-vuln-monit/blob/main/deploy/grafana/README.md).
