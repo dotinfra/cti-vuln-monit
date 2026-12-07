@@ -2,5 +2,5 @@ apiVersion: v2
 name: cti-vuln-monit
 description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV / EPSS / OSV / CERT-FR)
 type: application
-version: 1.0.3
-appVersion: "v1.0.3"
+version: 1.0.4
+appVersion: "v1.0.4"
