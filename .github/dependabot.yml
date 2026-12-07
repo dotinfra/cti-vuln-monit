@@ -7,12 +7,18 @@
 
 version: 2
 
+# Branche cible unique (le repo n'a qu'un flux de release sur main) et
+# reviewer systématique : toutes les PR Dependabot atterrissent sur
+# nlacourte pour revue avant merge.
 updates:
   # Dépendances Python : pyproject.toml + uv.lock (le lockfile uv est suivi
   # nativement par l'écosystème "pip"). Les bornes du pyproject
   # (ex. mistralai>=3,<4) sont respectées par Dependabot.
   - package-ecosystem: "pip"
     directory: "/"
+    target-branch: "main"
+    reviewers:
+      - "nlacourte"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -26,6 +32,7 @@ updates:
     groups:
       # Une seule PR pour toutes les mises à jour de version (dans la
       # limite des bornes du pyproject) pour garder la liste des PR lisible.
+      # Les mises à jour de sécurité (CVE) restent des PR individuelles.
       python-version-updates:
         patterns:
           - "*"
@@ -37,6 +44,9 @@ updates:
   # "pip install uv==0.11.13" dans le Dockerfile.
   - package-ecosystem: "docker"
     directory: "/"
+    target-branch: "main"
+    reviewers:
+      - "nlacourte"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -47,12 +57,21 @@ updates:
     labels:
       - "dependencies"
       - "docker"
+    groups:
+      docker-base-image-updates:
+        patterns:
+          - "*"
+        applies-to: "version-updates"
 
   # Actions GitHub des workflows .github/workflows/*.yml
   # (actions/checkout, actions/setup-python, azure/setup-helm,
-  #  docker/*, softprops/action-gh-release).
+  #  docker/*, softprops/action-gh-release). Groupées en une seule PR :
+  # ce sont des mises à jour de CI sans impact runtime, à merger en bloc.
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "main"
+    reviewers:
+      - "nlacourte"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -63,6 +82,11 @@ updates:
     labels:
       - "dependencies"
       - "github-actions"
+    groups:
+      github-actions-version-updates:
+        patterns:
+          - "*"
+        applies-to: "version-updates"
 
   # Chart Helm : seules les images taguées dans les values sont suivies,
   # ici curlImage (curlimages/curl) utilisé par le cronjob de snapshot.
@@ -70,6 +94,9 @@ updates:
   # bumpé par le process de release) : rien à suivre ici.
   - package-ecosystem: "docker"
     directory: "/deploy/helm/cti-vuln-monit"
+    target-branch: "main"
+    reviewers:
+      - "nlacourte"
     schedule:
       interval: "weekly"
       day: "tuesday"
