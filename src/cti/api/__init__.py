@@ -15,7 +15,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from .. import __version__
 from ..config import Settings, get_settings
 from ..db import get_engine, init_db, make_session_factory
-from ..metrics import CockpitPusher, cockpit_push_loop, get_metrics
+from ..metrics import CockpitPusher, cockpit_push_loop, get_metrics, init_metric_series
 from . import routes, webhooks
 
 logger = logging.getLogger(__name__)
@@ -148,4 +148,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Store the MCP sub-app so the lifespan can start its session manager
     # (mcp 2.x requires an explicit task group; 1.x apps self-manage).
 
+    # Pre-create every in-process cti_* series at 0: the registry is
+    # in-process, so after a pod restart the series would be missing from
+    # /metrics and Cockpit pushes (Grafana "no data") until their first event
+    # in the process. Dynamic labels are seeded from the boot context.
+    init_metric_series(
+        app.state.metrics,
+        settings,
+        assets=_inventory_asset_names(settings),
+        webhook_sources=_webhook_source_names(),
+        # app.routes holds lazy _IncludedRouter entries (no .path): read the
+        # route templates straight from the included routers instead.
+        api_routes=sorted(
+            {
+                route.path
+                for router in (routes.router, webhooks.router)
+                for route in router.routes
+                if getattr(route, "path", None)
+            }
+        ),
+    )
+
     return app
+
+
+def _inventory_asset_names(settings: Settings) -> list[str]:
+    """Asset names of the Tier A inventory, for cti_candidates_total{asset}.
+
+    Best effort: an unreadable/invalid inventory file (e.g. in tests) just
+    means no per-asset series is pre-created; they appear on first candidate.
+    """
+    try:
+        from ..pipeline.match import load_inventory
+
+        return [spec.name for spec in load_inventory(settings.inventory_path)]
+    except Exception:  # noqa: BLE001 - boot init must never break the app
+        return []
+
+
+def _webhook_source_names() -> list[str]:
+    """Declared webhook sources (rules/webhooks.yaml), best effort (see above)."""
+    try:
+        from .webhooks import load_webhook_schemas
+
+        return sorted(load_webhook_schemas().get("webhooks", {}))
+    except Exception:  # noqa: BLE001
+        return []

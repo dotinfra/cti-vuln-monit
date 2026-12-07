@@ -25,7 +25,7 @@ from .connectors.nvd import NvdConnector
 from .connectors.osv import OsvConnector
 from .db import get_engine, init_db, make_session_factory, write_lock
 from .db.models import Asset, ConnectorState, Match, Vulnerability
-from .metrics import flush_metrics, get_metrics
+from .metrics import INGESTION_SOURCES, flush_metrics, get_metrics
 from .notify import dispatcher
 from .pipeline.match import (
     load_inventory,
@@ -41,7 +41,7 @@ from .storage.object_storage import ObjectStorage
 
 logger = logging.getLogger(__name__)
 
-ALL_SOURCES = ("nvd", "kev", "osv", "certfr", "epss")
+ALL_SOURCES = INGESTION_SOURCES  # single source of truth lives in metrics.py
 
 NVD_STATE_KEY = "nvd_last_mod_start"
 

@@ -37,6 +37,12 @@ Metric names (all prefixed cti_):
   cti_digest_candidates_skipped_total (issue #36: candidates excluded from the digest)
 - AI analyzer: cti_ai_analyses_total{status}, cti_ai_tokens_total{direction},
   cti_ai_tokens_used_today (gauge)
+
+All in-process series (everything above except the DB-derived gauges) are
+pre-created at 0 at app boot by init_metric_series (called from create_app):
+the registry is in-process, so after a pod restart the series would otherwise
+be absent from GET /metrics and Cockpit pushes — Grafana renders that as
+"no data" instead of 0 until the first event of the process.
 - API/actions: cti_api_requests_total{route,status}, cti_api_request_duration_seconds{route}
   (histogram), cti_admin_actions_total{action} (inventory_reload, snapshot,
   test_notifications), cti_test_notifications_total{channel,status} (per-channel
@@ -132,6 +138,25 @@ class MetricsRegistry:
             for le in self._buckets:
                 if value <= le:
                     state["buckets"][le] += 1
+
+    def init_counter(self, name: str, labels: dict | None = None) -> None:
+        """Register a counter series at 0 without counting anything."""
+        self.inc_counter(name, labels, 0.0)
+
+    def init_gauge(self, name: str, value: float, labels: dict | None = None) -> None:
+        """Register a gauge series at a fixed boot value."""
+        self.set_gauge(name, value, labels)
+
+    def init_histogram(self, name: str, labels: dict | None = None) -> None:
+        """Register a histogram series at zero (count=0, sum=0, all buckets 0)."""
+        key = ("histogram", name, tuple(sorted((labels or {}).items())))
+        with self._lock:
+            if key not in self._series:
+                self._series[key] = {
+                    "count": 0,
+                    "sum": 0.0,
+                    "buckets": {le: 0 for le in self._buckets},
+                }
 
     def snapshot(self) -> list[dict]:
         """Flat list of {name, labels, value} series (histograms expanded)."""
@@ -307,6 +332,109 @@ def record_db_gauges(registry: MetricsRegistry, session_factory) -> None:
         )
         registry.set_gauge("cti_candidates", float(candidates or 0))
     record_version_gauge(registry)
+
+
+# All in-process series are pre-created at boot (init_metric_series): the registry
+# is in-process, so a pod restart drops every series until it is recorded again —
+# without this, Grafana renders "no data" instead of 0 for every panel whose
+# series has not been touched since the process start. The DB-derived gauges
+# (cti_vulnerabilities_total, cti_alerts{priority,kind}, cti_candidates,
+# cti_version_info) are exempt: record_db_gauges re-creates them at 0 before each
+# GET /metrics render and each Cockpit push.
+INGESTION_SOURCES = ("nvd", "kev", "osv", "certfr", "epss")
+PRIORITIES = ("P0", "P1", "P2", "P3")
+WEBHOOK_RESULTS = ("accepted", "missing_headers", "stale_timestamp", "invalid_signature")
+NOTIFICATION_CHANNELS = ("sms", "email", "sms_enriched", "email_enriched", "digest")
+NOTIFICATION_STATUSES = ("sent", "skipped", "failed")
+DIGEST_ITEM_STATUSES = ("sent", "failed")
+TEST_NOTIFICATION_CHANNELS = ("sms", "email")
+ADMIN_ACTIONS = ("inventory_reload", "snapshot", "test_notifications")
+PUSH_STATUSES = ("ok", "error")
+AI_ANALYSIS_STATUSES = ("ok", "error", "cache_hit", "budget_exhausted")
+AI_TOKEN_DIRECTIONS = ("prompt", "completion")
+
+
+def init_ai_metric_series(registry: MetricsRegistry, settings: Settings) -> None:
+    """Pre-create the AI analyzer series at 0 / at the configured budget.
+
+    Counters are created at 0 (inc_counter with value 0 still registers the
+    series), gauges at their boot value: used-today at 0, budget at the
+    configured value so the "vs budget" panel shows the budget line even with
+    no analysis yet.
+    """
+    for status in AI_ANALYSIS_STATUSES:
+        registry.init_counter("cti_ai_analyses_total", {"status": status})
+    for direction in AI_TOKEN_DIRECTIONS:
+        registry.init_counter("cti_ai_tokens_total", {"direction": direction})
+    registry.init_gauge("cti_ai_tokens_used_today", 0.0)
+    registry.init_gauge("cti_ai_daily_token_budget", float(settings.ai_daily_token_budget))
+
+
+def init_metric_series(
+    registry: MetricsRegistry,
+    settings: Settings,
+    *,
+    assets: list[str] | tuple[str, ...] = (),
+    webhook_sources: list[str] | tuple[str, ...] = (),
+    api_routes: list[str] | tuple[str, ...] = (),
+) -> None:
+    """Pre-create every in-process cti_* series at 0 so dashboards show 0, not
+    "no data", after a pod restart. Called once from create_app.
+
+    Dynamic label values are seeded from the boot context: inventory asset
+    names (cti_candidates_total{asset}), declared webhook sources
+    (cti_webhook_events_total{source}), and the API route templates
+    (cti_api_requests_total{route,status="200"}, cti_api_request_duration_seconds).
+    cti_source_last_success_timestamp_seconds is seeded at the boot time: no
+    fetch has succeeded in this process yet, so the freshness panel shows the
+    age since process start until the first successful fetch.
+    """
+    init_ai_metric_series(registry, settings)
+    for source in INGESTION_SOURCES:
+        registry.init_counter("cti_ingestion_records_total", {"source": source})
+        registry.init_counter("cti_ingestion_failures_total", {"source": source})
+        registry.init_counter("cti_ingestion_not_modified_total", {"source": source})
+        registry.init_histogram("cti_ingestion_fetch_duration_seconds", {"source": source})
+        registry.init_gauge(
+            "cti_source_last_success_timestamp_seconds", time.time(), {"source": source}
+        )
+    for key in ("vulnerabilities", "matches", "candidates", "notified"):
+        registry.init_counter(f"cti_pipeline_{key}_total")
+    registry.init_histogram("cti_pipeline_duration_seconds")
+    for priority in PRIORITIES:
+        registry.init_counter("cti_alerts_total", {"priority": priority, "kind": "alert"})
+    for asset in assets:
+        registry.init_counter("cti_candidates_total", {"asset": asset})
+    for source in webhook_sources:
+        for result in WEBHOOK_RESULTS:
+            registry.init_counter("cti_webhook_events_total", {"source": source, "result": result})
+    registry.init_histogram("cti_webhook_ack_seconds")
+    for channel in NOTIFICATION_CHANNELS:
+        for status in NOTIFICATION_STATUSES:
+            for priority in PRIORITIES:
+                registry.init_counter(
+                    "cti_notifications_total",
+                    {"channel": channel, "status": status, "priority": priority},
+                )
+    for status in DIGEST_ITEM_STATUSES:
+        registry.init_counter("cti_digest_items_total", {"status": status})
+    registry.init_counter("cti_digest_candidates_skipped_total")
+    for channel in TEST_NOTIFICATION_CHANNELS:
+        for status in NOTIFICATION_STATUSES:
+            registry.init_counter(
+                "cti_test_notifications_total", {"channel": channel, "status": status}
+            )
+    for action in ADMIN_ACTIONS:
+        registry.init_counter("cti_admin_actions_total", {"action": action})
+    for route in api_routes:
+        registry.init_counter("cti_api_requests_total", {"route": route, "status": "200"})
+        registry.init_histogram("cti_api_request_duration_seconds", {"route": route})
+    registry.init_counter("cti_snapshots_total")
+    registry.init_counter("cti_snapshot_failures_total")
+    registry.init_histogram("cti_snapshot_duration_seconds")
+    for status in PUSH_STATUSES:
+        registry.init_counter("cti_metrics_push_total", {"status": status})
+    registry.init_histogram("cti_metrics_push_duration_seconds")
 
 
 class CockpitPusher:

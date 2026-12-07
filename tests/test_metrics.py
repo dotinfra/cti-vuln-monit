@@ -30,6 +30,8 @@ from cti.metrics import (
     encode_write_request,
     flush_metrics,
     get_metrics,
+    init_ai_metric_series,
+    init_metric_series,
     record_db_gauges,
     reset_metrics,
     snappy_compress,
@@ -459,6 +461,109 @@ def test_record_db_gauges_and_metrics_endpoint(tmp_path):
     assert snap[("cti_alerts", (("kind", "alert"), ("priority", "P0")))] == 1.0
     record_db_gauges(get_metrics(), factory)  # idempotent refresh
     assert _series_map(get_metrics())[("cti_vulnerabilities_total", ())] == 1.0
+
+
+def test_init_ai_metric_series_precreates_zero_series():
+    registry = MetricsRegistry()
+    settings = Settings(sqlite_path=":memory:", ai_daily_token_budget=123_456)
+    init_ai_metric_series(registry, settings)
+    snap = _series_map(registry)
+    for status in ("ok", "error", "cache_hit", "budget_exhausted"):
+        assert snap[("cti_ai_analyses_total", (("status", status),))] == 0.0
+    for direction in ("prompt", "completion"):
+        assert snap[("cti_ai_tokens_total", (("direction", direction),))] == 0.0
+    assert snap[("cti_ai_tokens_used_today", ())] == 0.0
+    assert snap[("cti_ai_daily_token_budget", ())] == 123_456.0
+    text = registry.render_prometheus()
+    assert 'cti_ai_analyses_total{status="ok"} 0' in text
+    assert 'cti_ai_tokens_total{direction="prompt"} 0' in text
+    assert "cti_ai_tokens_used_today 0" in text
+    assert "cti_ai_daily_token_budget 123456" in text
+
+
+def test_init_metric_series_precreates_all_dashboard_series():
+    registry = MetricsRegistry()
+    settings = Settings(sqlite_path=":memory:", ai_daily_token_budget=400_000)
+    init_metric_series(
+        registry,
+        settings,
+        assets=["nextcloud"],
+        webhook_sources=["cve-report"],
+        api_routes=["/v1/health"],
+    )
+    snap = _series_map(registry)
+    for source in ("nvd", "kev", "osv", "certfr", "epss"):
+        assert snap[("cti_ingestion_records_total", (("source", source),))] == 0.0
+        assert snap[("cti_ingestion_failures_total", (("source", source),))] == 0.0
+        assert snap[("cti_ingestion_not_modified_total", (("source", source),))] == 0.0
+        assert (
+            snap[("cti_ingestion_fetch_duration_seconds_count", (("source", source),))] == 0.0
+        )
+    # freshness gauge is seeded at boot time, not 0 (age would read as ~56 years)
+    assert snap[("cti_source_last_success_timestamp_seconds", (("source", "kev"),))] > 0.0
+    for key in ("vulnerabilities", "matches", "candidates", "notified"):
+        assert snap[("cti_pipeline_" + key + "_total", ())] == 0.0
+    assert snap[("cti_pipeline_duration_seconds_count", ())] == 0.0
+    for priority in ("P0", "P1", "P2", "P3"):
+        assert snap[("cti_alerts_total", (("kind", "alert"), ("priority", priority)))] == 0.0
+    assert snap[("cti_candidates_total", (("asset", "nextcloud"),))] == 0.0
+    for result in ("accepted", "missing_headers", "stale_timestamp", "invalid_signature"):
+        assert (
+            snap[("cti_webhook_events_total", (("result", result), ("source", "cve-report")))]
+            == 0.0
+        )
+    assert snap[("cti_webhook_ack_seconds_count", ())] == 0.0
+    assert (
+        snap[
+            (
+                "cti_notifications_total",
+                (("channel", "sms"), ("priority", "P0"), ("status", "sent")),
+            )
+        ]
+        == 0.0
+    )
+    for status in ("sent", "failed"):
+        assert snap[("cti_digest_items_total", (("status", status),))] == 0.0
+    assert snap[("cti_digest_candidates_skipped_total", ())] == 0.0
+    assert (
+        snap[("cti_test_notifications_total", (("channel", "email"), ("status", "failed")))]
+        == 0.0
+    )
+    assert snap[("cti_admin_actions_total", (("action", "snapshot"),))] == 0.0
+    assert snap[("cti_api_requests_total", (("route", "/v1/health"), ("status", "200")))] == 0.0
+    assert snap[("cti_api_request_duration_seconds_count", (("route", "/v1/health"),))] == 0.0
+    assert snap[("cti_snapshots_total", ())] == 0.0
+    assert snap[("cti_snapshot_failures_total", ())] == 0.0
+    assert snap[("cti_snapshot_duration_seconds_count", ())] == 0.0
+    for status in ("ok", "error"):
+        assert snap[("cti_metrics_push_total", (("status", status),))] == 0.0
+    assert snap[("cti_metrics_push_duration_seconds_count", ())] == 0.0
+    text = registry.render_prometheus()
+    assert 'cti_ingestion_records_total{source="nvd"} 0' in text
+    assert 'cti_alerts_total{kind="alert",priority="P0"} 0' in text
+    assert "cti_pipeline_matches_total 0" in text
+    assert 'cti_metrics_push_total{status="ok"} 0' in text
+
+
+def test_ai_metric_series_initialized_at_app_boot(tmp_path):
+    # The registry is in-process: without the boot init, the cti_* series
+    # would be absent from /metrics and Cockpit pushes (Grafana "no data")
+    # until the first event after a pod restart.
+    settings = Settings(sqlite_path=str(tmp_path / "ai.db"), ai_daily_token_budget=400_000)
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/metrics", headers={"Authorization": "Bearer test-token"})
+    assert response.status_code == 200
+    for status in ("ok", "error", "cache_hit", "budget_exhausted"):
+        assert f'cti_ai_analyses_total{{status="{status}"}} 0' in response.text
+    for direction in ("prompt", "completion"):
+        assert f'cti_ai_tokens_total{{direction="{direction}"}} 0' in response.text
+    assert "cti_ai_tokens_used_today 0" in response.text
+    assert "cti_ai_daily_token_budget 400000" in response.text
+    # non-AI series are pre-created too
+    assert 'cti_ingestion_records_total{source="nvd"} 0' in response.text
+    assert 'cti_alerts_total{kind="alert",priority="P0"} 0' in response.text
+    assert 'cti_metrics_push_total{status="ok"} 0' in response.text
+    assert 'cti_api_requests_total{route="/v1/health",status="200"} 0' in response.text
 
 
 @respx.mock
