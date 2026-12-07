@@ -134,7 +134,7 @@ jobs:
       # actions/attest reads registry credentials only from ~/.docker/config.json
       # (it ignores podman's auth.json): log in with docker before attesting.
       - name: Login to GHCR via docker (credentials for actions/attest)
-        uses: docker/login-action@v3.2.0
+        uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
