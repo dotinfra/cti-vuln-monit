@@ -1,0 +1,416 @@
+# Architecture — cti-vuln-monit
+
+Related: docs/prd.md. Current version: the changelog below, or `GET /v1/version`
+on a running instance. The version is configured in exactly two files:
+`src/cti/__init__.py` (app) and `deploy/helm/cti-vuln-monit/Chart.yaml` (chart + image tag).
+
+Changelog: 0.26 — bandwidth-efficient re-fetches via HTTP conditional requests: connectors with a stable URL (CISA KEV, CERT-FR RSS feeds) persist their ETag / Last-Modified validators in `connector_state` (`<source>_http_state`, JSON, restored into `Connector.http_state` on each run) and re-send them as `If-None-Match` / `If-Modified-Since`; a `304 Not Modified` answer makes `fetch()` return None and skips ingestion entirely (payload unchanged, already deduplicated on source + external_id). KEV: one tiny 304 instead of the full multi-MB catalog every 30 min (the daily kev sync_check stays due until the next non-304 fetch); CERT-FR: per-feed validators handed to feedparser, a 304 feed is skipped. NVD needs no validators (its API sends none) — the incremental `lastModStartDate` window already limits downloads; EPSS/OSV URLs are query-dependent (OSV is a POST), so conditional requests do not apply. Validators are cleared when a 200 stops carrying them (no stale validators sent). New metric `cti_ingestion_not_modified_total{source}`. Tests in tests/test_kev.py, tests/test_epss_certfr.py, tests/test_metrics.py.
+Changelog: 0.25 — enriched re-notification for P0/P1 (PRD U1, FR-6): the immediate SMS/email is never delayed by the AI call; once the Mistral analysis is available, an enriched copy is re-sent once per (alert, channel) as `<channel>_enriched` (SMS leads with the one-line AI summary, email subject suffixed `[AI]`, body gains the AI summary paragraph). FR-6 dedup applies to the enriched variant; the AI still never sets P0, and a failing/exhausted analysis never blocks or re-sends anything. Metrics: `cti_notifications_total` gains the `<channel>_enriched` channel values (the Grafana notifications panel aggregates `sum by (channel, status)`, so the new series show up without a dashboard change).
+Changelog: 0.24.1 — SQLite write-lock hardening (prod incident: MCP `reload_inventory` failed with `database is locked` while a pipeline run held the write lock): every connection now sets `busy_timeout=30s` (connect `timeout=30`, `PRAGMA busy_timeout=30000`) so a writer waits for the lock instead of failing — this also covers external writers (`kubectl exec cti rematch`, one-shot CLI) — and the pod's long write sections (pipeline run, inventory reload, digest, webhook background processing) are serialized in-process with `db.write_lock` (a `threading.Lock`), so they never contend with each other. The webhook fast-ack path stays lock-free (busy_timeout only) to protect the 5 s NFR-5 budget. Tests in tests/test_db_lock.py, incl. an acceptance test where an external writer holds the lock for 1 s during a reload.
+Changelog: 0.24 — second external secret for API keys + notification smoke test: the Helm chart accepts `externalApiKeysSecretName` (a second `envFrom` secretRef after `externalSecretName`; prod uses `cti-external-api-keys` holding `CTI_MISTRAL_API_KEY` / `CTI_NVD_API_KEY`), and the chart-managed secret no longer emits those two keys when empty. New admin smoke test: `POST /v1/admin/test-notifications` and MCP tool `test_notifications()` send one test SMS and one test email through the configured channels and return per-channel results (a failing channel never blocks the other); metrics `cti_test_notifications_total{channel,status}` and `cti_admin_actions_total{action="test_notifications"}` (shown in the dashboard's admin panel).
+Changelog: 0.23 — issue #36: unconfirmed keyword-only matches ("no inventory match") are candidates, not alerts. `Alert.kind` (alert|candidate) distinguishes them; a boot migration in `init_db` reclassifies pre-existing P3 rows on older databases. The pipeline persists the Match but creates no alert and dispatches nothing until the match becomes confirmed (escalation from candidate still notifies; FR-6 dedup applies to alerts); `persist_match` now updates `confidence` on re-match, so a keyword-only match can become confirmed on inventory reload. Exposure surfaces exclude candidates by default with an explicit opt-in: MCP `get_asset_exposure(asset_name, confirmed_only=True)` also returns an `unconfirmed_candidates` count, REST `/v1/alerts` and `/v1/vulnerabilities` accept `confirmed_only` (default true), `/v1/assets` reports `unconfirmed_candidates`, and alert payloads carry `kind`. The daily digest skips candidate notifications (marked `skipped`) and prints a single "N unconfirmed candidate(s) (no inventory match) not listed" line. Metrics: `cti_alerts{priority,kind}`, `cti_candidates` gauge, `cti_candidates_total{asset}`, `cti_digest_candidates_skipped_total`; the Grafana dashboard (`deploy/grafana/cti-vuln-monit-business-metrics.json`) gains candidate panels (current gauge, per-asset rate, digest-skipped stat) and the alerts panel filters `kind="alert"` (per the metrics↔dashboard update rule, section 12.2).
+Changelog: 0.22.2 — `cti_version_info` now carries a single `version` label (app code version only; image/chart stay on GET /v1/version and MCP get_version) and the Grafana top widget is a stat panel showing just that latest version in large text (`legendFormat: "{{version}}"`).
+Changelog: 0.22.1 — GET /metrics now requires the bearer token (the metrics reveal internal posture: alert counts, versions, API routes; the Cockpit push is outbound and unaffected); the Grafana version widget moved to the top of the dashboard as a stat panel showing only the latest app version in large text (`last_over_time(cti_version_info[10m])`, `legendFormat: "{{version}}"`, `textMode: "name"`; `cti_version_info` carries a single `version` label — the info-gauge pattern, value always 1, image/chart versions stay on GET /v1/version and MCP get_version).
+Changelog: 0.22 — version observability + ops hardening: `cti_version_info{app,image,chart}` info gauge (always 1) exposed on GET /metrics and pushed to Cockpit (`record_version_gauge`), with a Grafana dashboard widget (`deploy/grafana/...-business-metrics.json`, table panel on `cti_version_info` with labelsToFields); the API metrics middleware now answers 499 at INFO on client disconnect (gateway timeout on a long endpoint) instead of an ERROR traceback; `cti rematch [--window-days N]` runs the full CVE re-correlation in-pod via `kubectl exec`, bypassing the HTTP gateway timeout. `GET /metrics` now requires the bearer token (it exposes internal posture) and the Grafana version widget moved to the top of the dashboard, showing latest values only (`last_over_time(cti_version_info[10m])`).
+Changelog: 0.21 — hot inventory reload + version reporting + single-source versioning: the Deployment pod template carries a `checksum/config` annotation so a `helm upgrade` changing `tierA` rolls the pod (the ConfigMap is mounted with `subPath`, never hot-updated by kubelet); `POST /v1/inventory/reload` and the MCP `reload_inventory()` re-read the mounted file AND re-correlate the scoped CVEs (`rematch_inventory` in `pipeline/match.py`, `reload_inventory` in `scheduler.py`): matches are upserted, stale matches supersede their active alert (self-reference, FK-safe) and are deleted when alert-free, priority/dispatch re-evaluated with FR-6 dedup (only new or escalated alerts notify). The reload is scoped (existing matches, last `CTI_REMATCH_WINDOW_DAYS` = 30 days, KEV/CERT-FR flagged; `0` = full re-correlation) so it fits the API gateway timeout on large DBs. GET /v1/version and the MCP `get_version` tool expose the app, image (`CTI_IMAGE_TAG` = `.Chart.AppVersion`) and chart (`CTI_CHART_VERSION`) versions. The version is configured in exactly two files — `src/cti/__init__.py` (app; pyproject.toml reads it as a hatch dynamic version) and `Chart.yaml` (chart + image tag); `cti bump-version X.Y.Z` sets both at once, `--check` verifies alignment (usable in CI). `cti rematch` runs the full re-correlation in-pod (`kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti rematch`), bypassing the HTTP gateway timeout that bounds the scoped `POST /v1/inventory/reload`.
+Changelog: 0.20 — patch-level version matching (FR-4): the asset's `version_ranges` window (SemVer, parsed as PEP 440 specifiers; exact pin `==x.y.z` recommended) is intersected with the CVE's affected CPE bounds (`ranges_overlap` in `pipeline/match.py`); a CVE whose affected range does not overlap the deployed window is filtered out instead of alerting — conservative: unparseable or missing version info never suppresses an alert. Exact `identifiers.versions` take precedence over `version_ranges`. The prod inventory (private environment values file) is pinned to the exact deployed versions.
+Changelog: 0.19 — observability (NFR-4): business metrics recorded at ingestion, webhooks, alerts, notifications, AI analysis and API/admin actions; exposed on GET /metrics (Prometheus text) and pushed to the Scaleway Cockpit metrics data source via Prometheus remote write (CTI_COCKPIT_PUSH_URL, every CTI_COCKPIT_PUSH_INTERVAL_SECONDS); requests authenticate with the IAM API key secret in the X-Auth-Token header (the only scheme the push endpoint accepts — X-Scw-* signatures get 401; the Cockpit token resource is deprecated in favor of IAM auth); push is best effort and never blocks the pipeline; egress allowlist extended with `**.cockpit.fr-par.scw.cloud`. Details in section 12.2.
+Changelog: 0.18 — Kapsule CNI is Calico, not Cilium (operator's Terraform k8s configuration): the CiliumNetworkPolicy (toFQDNs) was removed; only the vanilla port-based egress NetworkPolicy remains, and networkPolicy.hosts in values.yaml is the documented allowlist.
+Changelog: 0.17 — egress filtering enforced by the Helm chart (issue #13): a vanilla egress NetworkPolicy (kube-dns + HTTPS/SMTP ports, templates/networkpolicy.yaml) and, on Cilium clusters such as Kapsule, a CiliumNetworkPolicy toFQDNs host allowlist (templates/ciliumnetworkpolicy.yaml, `networkPolicy.fqdn.enabled: true` in the private environment values file).
+
+Changelog: 0.15 — issue #29 fixed: inventory assets are persisted on every pipeline run and by MCP reload_inventory (shared persist_assets), so get_asset_exposure returns all declared assets, not only matched ones.
+Changelog: 0.14 — mistralai 3.x can return message.content as a list of content chunks (not a str); the analyzer now reassembles text chunks before json.loads (regression test added).
+Changelog: 0.13 — the Docker image is built from the committed lockfile: the Dockerfile installs uv and runs `uv sync --locked --extra s3 --extra mcp`, so image dependencies == uv.lock exactly (pip resolution is no longer used in the image).
+Changelog: 0.12 — moved to the mistralai SDK 3.x, pinned >=3,<4: the client import is now version-aware (top-level Mistral < 3.x, mistralai.client.Mistral in 3.x); chat.complete API unchanged.
+Changelog: 0.11 — mistralai pinned to >=1.0,<2: version 3.x removed the top-level Mistral export (from mistralai import Mistral fails with "unknown location"), which broke the analyzer at runtime and in CI.
+Changelog: 0.10 — Tier A configuration moved into the chart values (tierA block in values.yaml); the ConfigMap is rendered from values, no separate chart files. The no-op `run --once` flag was removed (run is already a single pass).
+Changelog: 0.9 — Tier A configuration (files/inventory.yaml, files/rules/*.yaml in the chart) deployed as a ConfigMap mounted at /app/inventory.yaml and /app/rules; the Docker image no longer embeds inventory/rules, so updating them is a helm upgrade, not a rebuild. The no-op `run --once` flag was removed (run is already a single pass).
+Changelog: 0.8 — CI image build switched from docker to podman (`podman build`; the Dockerfile is plain OCI, unchanged); no CI push yet, the image is pushed manually to the private registry with the operator's own key (a ci_push IAM application can be added later in the operator's Terraform registry configuration when CI push is needed).
+Changelog: 0.16 — Default Mistral model set to mistral-small-latest: 256k context is enough for the analyzer prompts (descriptions truncated to 2000 chars).
+Changelog: 0.17 — Secret rotation runbook (issue #15): the webhook HMAC verification accepts an optional previous secret (CTI_WEBHOOK_SECRET_PREVIOUS) during the rotation overlap window; unset or empty previous keeps single-secret mode, and an empty active secret set fails closed (403). Rotation procedure and verification checklist in section 12.1.
+Changelog: 0.7 — Default Mistral model pinned to mistral-large, alias of mistral-large-4-0 (config default and Helm values).
+Changelog: 0.6 — Email channel routed through the Scaleway Transactional Email relay (smtp.tem.scaleway.com:587, STARTTLS, Project ID + IAM secret key), reused from the existing cluster setup; sender address constrained to the TEM-validated domain.
+Changelog: 0.5 — SMS channel switched to the Free Mobile "Notifications par SMS" API (single recipient: the operator's own line; account login and API key via Kubernetes Secret); the generic HTTP gateway is kept as a fallback provider (CTI_SMS_PROVIDER=generic).
+Changelog: 0.4 — M0 skeleton implemented; deployment packaged as a Helm chart (deploy/helm/cti-vuln-monit) replacing raw manifests; the daily snapshot CronJob calls the authenticated POST /v1/admin/snapshot endpoint instead of mounting the RWO PVC a second time; CI workflow (ruff, pytest, docker build, helm lint) added.
+Changelog: 0.3 — hosting on the operator's existing Scaleway Kapsule cluster (PAR-2): Deployment + PVC + snapshot CronJob replace the standalone instance; Mistral access under the operator's Pro subscription; snapshot policy fixed at daily; cost model is storage-only.
+Changelog: 0.2 — adds the Mistral AI analyzer; storage moves to SQLite + Scaleway Object Storage with an explicit data tier policy; webhook fast-ack path specified.
+
+## 1. Context and constraints
+
+Python application, self-hosted on the operator's existing Scaleway Kapsule cluster (PAR-2), single tenant, cost-optimized. Constraints from the PRD: storage-only marginal cost (compute reuses the cluster); webhook acknowledgment under 5 seconds is the only latency requirement; all operational data must be rebuildable from public sources and repository-committed configuration; Mistral access comes from the operator's Pro subscription. Consequences: no managed database service, no serverless, one always-on pod with an in-process scheduler, SQLite on a Persistent Volume, Object Storage for archives and snapshots.
+
+## 2. High-level view
+
+```mermaid
+flowchart LR
+  subgraph POD[Kapsule pod - PAR-2, one replica]
+    S[Scheduler] -.polls.-> C[Source connectors]
+    C --> N[Normalizer]
+    W[Webhook receiver - ack 5s] --> N
+    N --> DB[(SQLite WAL on PVC)]
+    N -.raw + snapshots.-> OBJ[(Object Storage fr-par)]
+    I[(inventory.yaml in git)] --> M[Matching engine]
+    DB --> M
+    M --> P[Priority rules]
+    M --> AN[AI analyzer]
+    AN --> D[Notification dispatcher]
+    P --> D
+    D --> SMS[Free Mobile SMS API - P0]
+    D --> MAIL[Scaleway TEM SMTP relay - P1 P2]
+    A[API: REST + MCP] --> DB
+  end
+  SNAP[Snapshot CronJob - daily] -.uploads.-> OBJ
+  NVD[NVD API] --> C
+  KEV[CISA KEV] --> C
+  EPSS[EPSS API] --> C
+  OSV[OSV.dev] --> C
+  CFR[CERT-FR RSS] --> C
+  MIS[Mistral API - Pro subscription] -.analysis.-> AN
+  U[REST clients / AI agents] --> A
+  T[Third-party tools] --> W
+```
+
+## 3. Components
+
+| Component | Technology | Responsibility |
+|---|---|---|
+| Deployment (1 replica) | Python, Uvicorn + APScheduler in one pod | Hosts API, scheduler, and webhook receiver; single process avoids multi-writer SQLite |
+| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS; return raw source records |
+| Normalizer | Pure functions | Map source records to canonical model; dedup by CVE ID and GHSA alias; archive raw payloads to Object Storage |
+| Storage | SQLite (WAL mode) on a PVC (RWO), SQLAlchemy, Alembic | Canonical vulnerability model, inventory cache, matches, alerts, notifications, AI analyses |
+| Object Storage client | S3-compatible client (boto3 or scaleway SDK) | Raw record archive (JSONL), daily DB snapshots; bucket in the Paris region; Glacier lifecycle after 90 days |
+| Matching engine | Pure functions | Match vulnerabilities against inventory (identifiers, version ranges, keywords); emit confidence |
+| Priority engine | Pure functions | Compute P0-P3 per (vulnerability, asset) with machine-readable reasons |
+| AI analyzer | mistralai SDK (Mistral API, Pro subscription) | Relevance verification, HTTP-exploitability assessment, summaries, digest drafting |
+| Notification dispatcher | smtplib (Scaleway Transactional Email relay), Free Mobile SMS API client (generic gateway fallback) | Routing P0/P1/P2 to SMS/email; dedup and escalation rules; retry with backoff |
+| Observability | stdlib metrics registry (src/cti/metrics.py) | Business metrics on GET /metrics (Prometheus text) and pushed to Scaleway Cockpit via remote write (section 12.2) |
+| cti-api | FastAPI | REST endpoints, MCP server (streamable HTTP), webhook receiver with fast-ack path |
+| Snapshot CronJob | Kubernetes CronJob (curl), daily | Calls POST /v1/admin/snapshot on the API pod; the WAL-consistent SQLite backup is uploaded to Object Storage with retention; avoids a second RWO mount |
+| Config | pydantic-settings, Kubernetes Secrets | Environment-based configuration; no secrets in code |
+
+## 4. Data tiers (normative)
+
+| Tier | Medium | Content | Durability |
+|---|---|---|---|
+| A — Configuration | Git repository, in the Helm chart values (tierA block of deploy/helm/cti-vuln-monit/values.yaml), mounted in the pod via a ConfigMap | inventory, keyword lists, priority rules, notification templates, webhook schemas | Versioned, backed up by the platform |
+| B — Operational state | SQLite on Kubernetes PVC (RWO, Paris region) | vulnerabilities, matches, alerts, notifications, ai_analyses, webhook_events | Rebuildable; daily snapshot to Object Storage |
+| C — Archives | Scaleway Object Storage, bucket fr-par (One Zone, Glacier after 90 days) | Raw source payloads (JSONL), daily DB snapshots | Cheap, retained for audit and fast rebuild |
+
+Rebuild principle: every Tier B row is derivable from Tier A plus public sources (or Tier C archives for speed). Losing the PVC costs at most one re-ingestion cycle. The rebuild procedure is a first-class command (cti rebuild) that re-polls sources from scratch or replays the Tier C archive (cti rebuild --from-archive).
+
+Tier C raw archive layout (implemented), in two segments:
+
+- Hot: one JSONL object per source per day, `archive/<source>/<YYYY-MM-DD>.jsonl`, one line per raw record (`source`, `external_id`, `payload`, `archived_at`). Archive writes are best effort: a storage failure is logged and never blocks ingestion (NFR-2).
+- Cold: once a month is complete, the consolidation job (`cti archive-consolidate`, also scheduled daily at 02:30 UTC in the serve pod) bundles all its daily objects into a single `archive/cold/<source>-<YYYY-MM>.tar.zst` per source (tar members keep their `<source>/<YYYY-MM-DD>.jsonl` names, zstd-compressed). The daily objects are deleted only after the uploaded bundle has been read back and verified byte-for-byte against them; re-runs are idempotent and a failed verification never deletes anything.
+
+`cti rebuild --from-archive` reads hot JSONL objects and cold tar.zst bundles transparently (streaming zstd decompression over the S3 body), so the replay path is identical whichever segment holds the data. Bucket lifecycle rule (managed by the operator's Terraform, on the workspace bucket `<workspace>-cti` in fr-par — one rule per prefix): transition objects under `archive/` and `snapshots/` from Standard One Zone to the Glacier storage class 90 days after creation. Cold bundles are written at most ~one month after their data, so the rule moves only the large bundles instead of thousands of daily objects (Glacier bills per object and per restore request). Restore implication: rebuilding from data older than 90 days requires a Glacier restore first (restore delay of hours, initiated from the Scaleway console or S3 API), then `cti rebuild --from-archive` works unchanged on the restored objects.
+
+## 5. Data model (SQLite)
+
+- vulnerabilities: cve_id (unique), title, description, cvss_score, cvss_vector, published_at, updated_at, kev (bool), kev_added_at, epss_score, epss_updated_at, http_exploitable (bool), certfr_alert (bool), tags.
+- source_records: id, source, external_id, raw_ref (object storage key), fetched_at, vulnerability_id (nullable).
+- assets: id, name, kind, identifiers (json: cpe, purl, keywords), version_ranges (json), exposure, criticality, owner, active. Mirrors inventory.yaml on reload.
+- matches: id, vulnerability_id, asset_id, confidence, matched_identifiers (json), created_at, updated_at.
+- alerts: id, match_id, priority, reasons (json), created_at, superseded_by (nullable alert id, used on escalation).
+- notifications: id, alert_id, channel, status, provider_message_id, sent_at, error.
+- ai_analyses: id, vulnerability_id, asset_id (nullable), kind, model, content_hash, verdict, confidence, summary, tokens_in, tokens_out, created_at.
+- webhook_events: id, source, signature_valid (bool), payload_ref (object storage key), received_at, processed_at, ack_ms.
+
+### 6.4bis MCP server client configuration (FR-8, issue #11)
+
+Token decision: **MCP inherits the API bearer token** (`CTI_API_TOKEN`). One
+secret to rotate, one client configuration, and the tool surface is strictly
+read-mostly queries over the same data as the REST API — a separate token adds
+rotation overhead without security gain in this single-tenant deployment.
+
+The endpoint is mounted at `/mcp` (streamable HTTP, mcp package >= 1.0; both
+the 1.x FastMCP and 2.x MCPServer APIs are supported) and requires the same
+`Authorization: Bearer <CTI_API_TOKEN>` header as the REST API. The Host
+header is validated against `CTI_MCP_ALLOWED_HOSTS` (DNS-rebinding protection;
+empty disables the check, for local testing only).
+
+Claude Desktop / MCP client configuration example:
+```json
+{
+  "mcpServers": {
+    "cti-vuln-monit": {
+      "type": "streamable-http",
+      "url": "https://cti.example.com/mcp",
+      "headers": {"Authorization": "Bearer <CTI_API_TOKEN>"}
+    }
+  }
+}
+```
+Exposed tools: `query_vulnerabilities`, `get_asset_exposure`,
+`get_alert_history`, `reload_inventory`.
+
+When the `mcp` package is not installed (`pip install .` without the extra),
+the app starts normally and `/mcp` is simply absent — the REST API and
+webhooks are unaffected (graceful absence, section 6.4).
+
+## 6.2 SMS channel production notes (Free Mobile)
+
+Error handling (issue #9):
+- 402 (rate limit): logged as a retryable `SmsError`; the notification row records the failure and a P0 immediately triggers the email fallback (subject suffixed "SMS indisponible", fallback noted in the row error) — the parallel email channel is never blocked.
+- 403 (wrong credentials / option not activated): logged as a non-retryable `SmsError` with an operator-facing message (check "Gérer mes options" on the subscription to activate "Notifications par SMS" and obtain the API key).
+
+Live validation procedure (requires the operator's real line, cannot run in CI):
+1. Activate "Notifications par SMS" in the Free Mobile subscriber account; copy the API key.
+2. Set `CTI_SMS_USER` (account login) and `CTI_SMS_PASSWORD` (API key) in the Helm secret.
+3. Simulate a P0 (e.g. inject the KEV-only record fixture for a CVE matched by an internet-facing inventory asset) and confirm the SMS arrives on the line within seconds.
+4. Check the `notifications` table: one `sms` row (`status=sent`) and one `email` row per P0.
+
+## 6. AI analysis service (Mistral, Pro subscription)
+
+- Integration: official Python SDK, pinned to mistralai>=3,<4 (3.x = Speakeasy SDK; the client import is version-aware: top-level `Mistral` below 3.x, `mistralai.client.Mistral` in 3.x where the package became a namespace package; the <4 bound guards against the next breaking major); client Mistral(api_key=MISTRAL_API_KEY); access under the operator's Mistral Pro subscription; default model mistral-small-latest (256k context), pinned in config; JSON-structured outputs.
+- Position in the pipeline: after matching. For P2/P3 the analysis runs before notification and may feed the P1 rule branch; for P0/P1 it runs after the immediate notification has been sent — the emergency send is never delayed by the AI call — and triggers one enriched re-send per channel (see section 7). Trigger: confirmed inventory matches only and digest drafting — never the full CVE stream.
+- Tasks and outputs: relevance_check (verdict + confidence, feeds false-positive filtering), http_exploitability (verdict + rationale, feeds the P1 rule branch), summary (one line for SMS, one paragraph for email), digest_draft (daily email synthesis). The summary also powers the enriched P0/P1 re-send ("<channel>_enriched" notifications, PRD FR-6).
+- Cost controls: content-hash cache (no re-analysis of unchanged input); daily usage budget with circuit breaker — when exceeded, the analyzer is bypassed for the rest of the day (subscription plans still carry rate limits); token usage recorded per analysis and exported as a metric.
+- Failure handling: API errors, timeouts, or budget exhaustion degrade the pipeline to keyword-only enrichment; no alert is blocked by AI unavailability.
+- Data minimization: only advisory text and asset metadata (kind, exposure) are sent; no hostnames, IP addresses, or credentials.
+- Priority interplay: AI never sets P0; P0 remains deterministic. AI exploitability confirmation may contribute to P1 as one explicit rule branch, logged in alert reasons.
+
+## 7. Priority algorithm (normative pseudocode)
+
+```python
+def compute_priority(vuln, asset, match, ai_analysis):
+    kev_signal = vuln.kev or vuln.certfr_alert
+    http_exploitable = vuln.http_exploitable or keyword_match(vuln, PREAUTH_KEYWORDS)
+    if match.confirmed and kev_signal and asset.exposure == "internet-facing":
+        return "P0", ["KEV/CERT-FR alert", "internet-facing exposure", "confirmed match"]
+    if match.confirmed and (
+        kev_signal
+        or (vuln.cvss_score >= 8.0 and vuln.epss_score >= 0.1)
+        or (http_exploitable and vuln.cvss_score >= 9.0)
+        or (ai_analysis and ai_analysis.http_exploitable and ai_analysis.confidence >= 0.8 and vuln.cvss_score >= 8.0)
+    ):
+        return "P1", [...]
+    if match.confirmed:
+        return "P2", ["confirmed match"]
+    return "P3", ["no inventory match"]
+```
+
+Issue #36: the P3 branch ("no inventory match") is no longer persisted as an
+alert. The Match row stays as an unconfirmed candidate and no alert exists
+until the match becomes confirmed (`persist_match` updates `confidence` on
+re-match); alerts carry `kind = alert|candidate` and candidate alerts — only
+possible on databases predating 0.23, reclassified by the boot migration — are
+excluded from exposure views and the digest by default.
+
+Escalation: when new source data raises the priority of an existing alert (e.g., CVE enters KEV), the alert is superseded and a new notification is emitted for the higher priority only. A candidate that becomes confirmed creates a fresh alert and notifies (same FR-6 rule: new alert = notify).
+
+Enriched re-send (P0/P1, PRD U1): after the immediate SMS/email has been sent, the AI analysis (section 6) is awaited without blocking the send; when available, an enriched copy is re-sent once per (alert, channel) under the "<channel>_enriched" channel name — the SMS leads with the one-line AI summary, the email subject is suffixed "[AI]" and its body gains the AI summary paragraph. The FR-6 dedup applies to the enriched variant exactly like to the plain one; if the analysis fails or the budget is exhausted, no enriched copy is sent and nothing else is affected.
+
+## 8. Ingestion and webhook flows
+
+1. Scheduler triggers a connector; connector fetches its feed/API page. For stable-URL sources (KEV, CERT-FR RSS feeds) the fetch is conditional: the ETag / Last-Modified validators are persisted in `connector_state` (`<source>_http_state`) and re-sent as `If-None-Match` / `If-Modified-Since`; a `304 Not Modified` answer returns no records and skips ingestion (the payload is unchanged and already deduplicated on source + external_id). NVD needs no validators (its API sends none) — the incremental `lastModStartDate` window already limits downloads; EPSS/OSV URLs are query-dependent (OSV is a POST), so conditional requests do not apply there.
+2. Each record is written to source_records (idempotent on source + external_id) with the raw payload archived to Object Storage, then normalized.
+3. Normalizer upserts the canonical vulnerability entry (CVE merge policy: keep max CVSS, latest EPSS, OR-combine flags).
+4. Matching engine evaluates new or changed vulnerabilities against the cached inventory. Version agreement is patch-level (SemVer/PEP 440): the asset's `version_ranges` window is intersected with the CVE's affected CPE bounds and a CVE outside the deployed window is filtered out (conservative — see `ranges_overlap` in `pipeline/match.py`); exact `identifiers.versions` take precedence when declared.
+5. AI analyzer enriches confirmed matches (Section 6).
+6. Priority engine classifies each match; dispatcher routes notifications per FR-6 of the PRD (P0/P1: immediate send first, then one enriched re-send per channel once the AI analysis lands).
+
+Webhook fast-ack path (the only 5-second budget): verify HMAC, persist webhook_events (raw payload to Object Storage, row to SQLite), respond HTTP 202 — all synchronously, in well under a second at this scale; correlation and AI analysis happen asynchronously in a background task. The ack_ms field records the measured acknowledgment time.
+
+Scheduler placement: the default keeps the scheduler in the always-on pod (single writer on SQLite). An alternative Kubernetes-idiomatic mode runs ingestion as a CronJob (python -m cti run, one pass per invocation); it requires the RWO volume to be attached to a single pod at a time and is acceptable because ingestion cadence (minutes) does not collide with the pod's webhook writes if run outside the always-on pod's process. The final choice is an M0 decision recorded in the PRD open questions; the single-pod design is the reference.
+
+Write-lock discipline (0.24.1): even in the single-pod design, several writers share the SQLite file in one process (scheduler jobs, webhook background tasks, API/MCP handlers). Two layers prevent `database is locked` failures: (1) `db.write_lock`, a `threading.Lock` held around every long write section (`run_pipeline_once`, `reload_inventory`, `run_digest_once`, `process_webhook_event`), serializing in-pod writers — readers are never blocked (WAL); (2) `busy_timeout=30 s` on every connection (`get_engine`), so any remaining writer (in-pod short writes like the webhook ack path, or external ones like `kubectl exec cti rematch`) waits for the write lock up to 30 s instead of failing.
+
+## 9. API and MCP surface
+
+REST (versioned under /v1, bearer-token auth):
+
+- GET /v1/vulnerabilities — filters: cve_id, kev, http_exploitable, asset, priority, confirmed_only (issue #36, default true: asset/priority filters only consider confirmed matches/alerts), since, limit/offset
+- GET /v1/assets — inventory listing with match counts, including `unconfirmed_candidates` per asset
+- GET /v1/alerts — active alerts with `kind` (alert|candidate) and reasons; `confirmed_only` (issue #36, default true) excludes candidate alerts; `confirmed_only=false` lists them too
+- GET /v1/health, GET /v1/version — public (liveness + version report: app from `src/cti/__init__.py`, image = CTI_IMAGE_TAG = chart `.Chart.AppVersion`, chart = CTI_CHART_VERSION = `.Chart.Version`)
+- GET /metrics — bearer token required since 0.22.1 (the metrics reveal internal posture: alert counts, versions, API routes); the Cockpit push is outbound and does not use it
+- POST /v1/inventory/reload — reload inventory.yaml without restart and re-correlate the scoped CVEs (existing matches, last `CTI_REMATCH_WINDOW_DAYS` = 30 days, KEV/CERT-FR flagged; `0` = full), returning counts; scoped to stay inside the API gateway timeout on large DBs
+- POST /v1/admin/snapshot — trigger an immediate SQLite snapshot to Object Storage (used by the daily CronJob)
+- POST /v1/admin/test-notifications — operator smoke test: send one test SMS and one test email through the configured channels, returns per-channel results (`sent`/`skipped`/`failed` + error); a failing channel does not fail the request
+
+MCP (read-only tools, same token auth):
+
+- get_version: app / image / chart versions of the running instance
+- query_vulnerabilities: filter by CVE ID, asset name, priority, or recency; returns matches with priority reasons and AI summaries
+- get_asset_exposure(asset_name, confirmed_only=true): known vulnerable packages/runtimes for an asset; issue #36 — unconfirmed keyword-only matches are excluded from `alerts` by default and only counted in `unconfirmed_candidates`; pass `confirmed_only=false` to list them as `kind="candidate"` entries
+- get_alert_history: past alerts and notifications for an asset or CVE
+- reload_inventory: administrative reload (scoped re-correlation, same as the REST endpoint)
+- test_notifications: send one test SMS and one test email (same smoke test as POST /v1/admin/test-notifications)
+
+## 10. Webhook contract
+
+- Endpoint: POST /v1/webhooks/{source}. Auth: HMAC-SHA256 signature header over the raw body; shared secret per source; replay window of 5 minutes on timestamp.
+- Generic payload:
+
+```json
+{
+  "schema": "1.0",
+  "source": "custom-scanner",
+  "findings": [
+    {"cve_id": "CVE-2026-109618", "asset": "web-01", "version": "8.3.12"}
+  ]
+}
+```
+
+- Accepted schemas: generic CVE report, OSV record, custom scanner finding. Unknown schemas: stored raw with signature_valid flag, surfaced in logs.
+
+## 11. Hosting and cost model (Scaleway Kapsule, PAR-2)
+
+Deployment on the operator's existing Kapsule cluster in PAR-2:
+
+| Item | Choice | Indicative cost (pre-tax, 2026-10) |
+|---|---|---|
+| Compute | Existing Kapsule cluster, one pod (requests ~250m CPU / 512Mi) | 0 — reuses existing pool capacity |
+| Persistent Volume | Block storage PVC (RWO), ~10 GB, Paris region | about 1 EUR/month (on the order of 0.10 EUR/GB/month) |
+| Archives and snapshots | Object Storage bucket fr-par, Standard One Zone (about 0.008 EUR/GB/month), Glacier after 90 days | well under 1 EUR/month for a few GB |
+| Egress | Intra-Paris traffic to Object Storage is free; 75 GB/month free to internet | negligible |
+| Managed database | None — SQLite | 0 |
+| Total marginal | Storage only | under 5 EUR/month (NFR-8 target) |
+
+Kubernetes objects, packaged as a Helm chart (deploy/helm/cti-vuln-monit):
+
+```text
+helm upgrade --install cti deploy/helm/cti-vuln-monit --namespace cti --create-namespace
+
+# Deployment: 1 replica (Recreate strategy), Uvicorn serving API + in-process APScheduler
+# PVC: SQLite database, ReadWriteOnce, 10 GB (values: persistence)
+# Secret: API token, webhook HMAC secret, Scaleway TEM SMTP credentials (Project ID + secret key), Free Mobile API key, MISTRAL_API_KEY, S3 credentials
+# CronJob: daily (default 03:30 UTC), curl POST /v1/admin/snapshot with the API token;
+#          the backup runs inside the API pod, so the RWO PVC is never mounted twice
+# Ingress: exposes /v1 (REST, MCP, webhooks) through the cluster's existing entry point
+```
+
+Pod sizing stays small (requests 250m/512Mi, limits 1 CPU/1Gi); a single replica is mandatory while SQLite on an RWO volume is the state layer — horizontal scaling is explicitly out of scope at this scale. Exposed endpoints require TLS termination at the ingress.
+
+Deployment parity: docker-compose.yml (single app service) remains for local development. One-shot mode: python -m cti run executes a full pipeline pass and exits, suitable for a CronJob or manual replay. Backup: daily snapshot per the fixed policy; restore or rebuild is documented (cti rebuild).
+
+## 12. Security considerations
+
+- Bearer-token authentication on all API and MCP endpoints; webhooks authenticated by HMAC, never by IP allowlisting alone.
+- Secrets via Kubernetes Secrets, mounted as environment variables; never in the repository; MISTRAL_API_KEY and S3 credentials treated identically.
+- Outbound calls limited to allowlisted source hosts (NVD, KEV, EPSS, OSV, CERT-FR, Mistral, Free Mobile SMS API, Scaleway TEM SMTP relay, Scaleway S3, Scaleway Cockpit metrics push) — enforced by the Helm chart with a vanilla egress NetworkPolicy (templates/networkpolicy.yaml: kube-dns on 53 + TCP 443 + SMTP 587/2465). Kapsule runs Calico, which cannot filter egress by DNS name (no toFQDNs), so the host allowlist lives in `networkPolicy.hosts` in values.yaml as documentation (`**.cockpit.fr-par.scw.cloud` covers the Cockpit data-source push endpoints) and must be kept in sync with the connector/notify/metrics URLs.
+- Data sent to Mistral minimized per FR-11 (advisory text and asset metadata only).
+- Admin operations (inventory reload) audited in logs.
+
+### 12.1 Secret rotation runbook (issue #15)
+
+Secrets inventory and location:
+
+- `cti-credentials` (external secret, Terraform-provisioned, injected via `envFrom`): `CTI_API_TOKEN`, `CTI_WEBHOOK_SECRET`, S3 access/secret keys, TEM SMTP user/password, Free Mobile SMS user/password.
+- Helm-managed secret (`secrets.*` values, `--set-string`): `MISTRAL_API_KEY`, optional `NVD_API_KEY`; when `externalSecretName` is not used, the chart-managed secret carries the API token and webhook secrets via `secrets.apiToken` / `secrets.webhookSecret` / `secrets.webhookSecretPrevious`.
+
+Webhook HMAC rotation (the only rotation that must not drop deliveries while senders are updated):
+
+1. Generate a new secret; keep the old one.
+2. Set `CTI_WEBHOOK_SECRET_PREVIOUS` = old and `CTI_WEBHOOK_SECRET` = new (add both keys to `cti-credentials`, or use `secrets.webhookSecretPrevious` / `secrets.webhookSecret` with the chart-managed secret), then `kubectl rollout restart deployment -n cti`. Both secrets are accepted from this point.
+3. Update the webhook sender(s) to the new secret; verify one test delivery returns 202.
+4. Remove `CTI_WEBHOOK_SECRET_PREVIOUS` and roll out again; the old secret is rejected from this point.
+
+Fail-closed behavior: with no previous secret configured (unset or empty), only `CTI_WEBHOOK_SECRET` is accepted; if the active secret set is empty, all webhooks are rejected with 403.
+
+All other secrets (API token, Mistral key, NVD key, S3 keys, TEM SMTP, Free Mobile SMS): update the value in `cti-credentials` (or the Helm values) and `kubectl rollout restart deployment -n cti`; consumers of `CTI_API_TOKEN` (MCP client, snapshot CronJob) must be updated to the new token.
+
+Post-rotation verification checklist:
+
+- `GET /v1/health` returns 200;
+- one signed test webhook returns 202 and is processed (visible in logs);
+- one test email and one test SMS are delivered;
+- no 401/403 spike in the API logs after the rollout.
+
+Scaleway IAM practice (org-level): dedicated API keys per service with least-privilege permission sets, so a leaked key is scoped to a single service.
+
+### 12.2 Observability: business metrics and Scaleway Cockpit push (NFR-4)
+
+One in-process registry (`src/cti/metrics.py`, stdlib only — no new dependency) records business metrics at every meaningful action, with two sinks:
+
+- `GET /metrics` — Prometheus text exposition (0.0.4), unauthenticated by default (network-policy scope), combining DB gauges (`cti_vulnerabilities_total`, `cti_alerts{priority}`) with the in-process registry;
+- **push to Scaleway Cockpit** — the registry snapshot is sent to the Cockpit metrics data source over the Prometheus remote-write protocol: a `prometheus.WriteRequest` protobuf, snappy block-compressed (literal-only encoder), all hand-encoded in stdlib, POSTed as remote-write **1.0** — `Content-Type: application/x-protobuf`, `Content-Encoding: snappy`, `X-Prometheus-Remote-Write-Version: 0.1.0`, body = plain snappy stream with no CRC prefix (a masked-CRC32C 4-byte prefix is remote-write 2.0 only and gets a 400), plus the `X-Auth-Token` header carrying the IAM API key secret (the push endpoint rejects X-Scw-* signed requests with 401). Config: `CTI_COCKPIT_PUSH_URL` (push URL of the metrics data source, Scaleway console: Cockpit > Data sources > metrics, e.g. `https://<data-source-id>.metrics.cockpit.fr-par.scw.cloud/api/v1/push`) and `CTI_COCKPIT_SECRET_KEY` (IAM API key whose policy grants Cockpit `ObservabilityFullAccess`, Helm `secrets.cockpitSecretKey` or the external `cti-credentials` secret). Both unset (default) disables the push. In the serve pod the push runs every `CTI_COCKPIT_PUSH_INTERVAL_SECONDS` (default 60 s) as a lifespan task; one-shot CLI passes (`cti run`, `digest`, `snapshot`, `rebuild`, `archive-consolidate`) flush once at the end. Counters are cumulative in-process and pushes are snapshots (never resets), so overlapping pushes never double-count. Dashboards and alerts are then built in the Cockpit-managed Grafana.
+
+Push is best effort (NFR-2): any failure is logged and counted (`cti_metrics_push_total{status}`, `cti_metrics_push_duration_seconds`) and never blocks ingestion, dispatch or the API. Egress to the Cockpit endpoint is allowlisted in the Helm chart (`**.cockpit.fr-par.scw.cloud` in `networkPolicy.fqdn.hosts`, rendered as a matchPattern).
+
+Current-state gauges (`cti_vulnerabilities_total`, `cti_alerts{priority,kind}`, `cti_candidates`) are DB-derived: `record_db_gauges()` refreshes them in the registry before every `GET /metrics` render and every Cockpit push, so the same series are scrapable and pushable. A ready-to-import Grafana dashboard for Cockpit lives in `deploy/grafana/cti-vuln-monit-business-metrics.json` (datasource variable `DS`; import via the Cockpit-managed Grafana, see deploy/grafana/README.md).
+
+**Update rule (metrics ↔ dashboard):** every change to the `cti_*` metrics in `src/cti/metrics.py` — new metric, new/renamed label, removed metric — must be mirrored in (1) the metric table below, (2) `deploy/grafana/cti-vuln-monit-business-metrics.json`, (3) the row description in `deploy/grafana/README.md`, and noted in the changelog. PromQL aggregations keep old panels working when a label is *added* (`sum by (...)` ignores unmentioned labels), but panels that should exclude a new label set (e.g. `kind="alert"`) must be updated explicitly. See deploy/grafana/README.md, « Règles de mise à jour ».
+
+Business metrics (all `cti_`-prefixed):
+
+| Metric | Type | Labels | Emitted at |
+|---|---|---|---|
+| `cti_ingestion_records_total` | counter | `source` | per fetched source batch (nvd, kev, osv, certfr, epss) |
+| `cti_ingestion_failures_total` | counter | `source` | per failed source fetch (anchor not advanced, retried next run) |
+| `cti_ingestion_not_modified_total` | counter | `source` | per source fetch answered 304 Not Modified (conditional request, nothing re-downloaded) |
+| `cti_ingestion_fetch_duration_seconds` | histogram | `source` | per source fetch |
+| `cti_source_last_success_timestamp_seconds` | gauge | `source` | freshness per source (NFR-4) |
+| `cti_pipeline_duration_seconds` | histogram | — | per `run_pipeline_once` |
+| `cti_pipeline_vulnerabilities_total` / `cti_pipeline_matches_total` / `cti_pipeline_candidates_total` / `cti_pipeline_notified_total` | counter | — | per pipeline run summary (candidates = unconfirmed keyword-only matches, issue #36) |
+| `cti_alerts_total` | counter | `priority`, `kind` (alert\|candidate) | new or escalated alert (P0-P3) |
+| `cti_candidates_total` | counter | `asset` | unconfirmed match kept as candidate (issue #36: counted, never alerted) |
+| `cti_webhook_events_total` | counter | `source`, `result` (accepted / missing_headers / stale_timestamp / invalid_signature) | webhook receiver |
+| `cti_webhook_ack_seconds` | histogram | — | webhook fast-ack path (NFR-5: p95 < 5 s) |
+| `cti_notifications_total` | counter | `channel` (`sms` / `email` / `digest` / `<channel>_enriched`), `status`, `priority` | dispatcher, one per notification row |
+| `cti_digest_items_total` | counter | `status` | daily digest send |
+| `cti_digest_candidates_skipped_total` | counter | — | candidate notifications skipped by the digest (issue #36) |
+| `cti_ai_analyses_total` | counter | `status` (ok / cache_hit / budget_exhausted / error) | Mistral analyzer |
+| `cti_ai_tokens_total` | counter | `direction` (prompt / completion) | Mistral analyzer usage (NFR-4) |
+| `cti_ai_tokens_used_today` | gauge | — | daily token budget consumption |
+| `cti_ai_daily_token_budget` | gauge | — | configured daily budget (ratio panels) |
+| `cti_version_info` | gauge (info, always 1) | `version` (app code version) | refreshed with the DB gauges before each GET /metrics render and Cockpit push; top stat widget in deploy/grafana shows only this label |
+| `cti_vulnerabilities_total` / `cti_alerts{priority,kind}` / `cti_candidates` | gauge | `priority`, `kind` (alert\|candidate) | current DB state, refreshed before each render/push; `cti_candidates` counts active unconfirmed matches (issue #36) |
+| `cti_api_requests_total` | counter | `route`, `status` | API middleware, per route template |
+| `cti_api_request_duration_seconds` | histogram | `route` | API middleware |
+| `cti_admin_actions_total` | counter | `action` (inventory_reload / snapshot / test_notifications) | admin endpoints |
+| `cti_test_notifications_total` | counter | `channel`, `status` | per-channel result of the admin notification smoke test (POST /v1/admin/test-notifications, MCP test_notifications) |
+| `cti_snapshots_total` / `cti_snapshot_failures_total` / `cti_snapshot_duration_seconds` | counter / counter / histogram | — | SQLite snapshot to Object Storage |
+| `cti_metrics_push_total` / `cti_metrics_push_duration_seconds` | counter / histogram | `status` | Cockpit push self-observability |
+
+## 13. Testing strategy
+
+- Unit: matching, priority, escalation, and AI-degradation logic (pure functions), with golden fixtures: PHP2Shell (CVE-2026-109618/109619), CVE-2024-4577 (PHP-CGI), a Log4Shell-class case.
+- AI analyzer: mocked Mistral client for unit tests; offline degradation path tested explicitly (budget exhausted, API error).
+- Integration: connector fixtures replayed against SQLite; webhook signature verification; webhook ack latency test asserting p95 < 5 s.
+- E2E: the MVP acceptance test of the PRD (PHP2Shell replay producing a P0 SMS + email, with and without the AI service available).
+- Rebuild: a test that destroys the Tier B database and asserts cti rebuild restores equivalent state.
+
+## 14. Project layout
+
+```text
+cti-vuln-monit/
+  docs/                # prd.md, architecture.md
+  src/cti/
+    __main__.py        # CLI: serve | run [--sources] | digest | snapshot | rebuild | archive-consolidate | bump-version [--check] | rematch [--window-days N]
+    versioning.py      # dev tooling: keep pyproject/__init__/Chart.yaml/architecture.md versions aligned (checked by bump-version --check)
+    config.py          # pydantic-settings
+    db/                # __init__.py (engine, SQLite WAL pragmas), models.py
+    connectors/        # base.py, nvd.py, kev.py, epss.py, osv.py, certfr.py
+    pipeline/          # normalize.py, match.py, priority.py
+    analyzer/          # mistral.py, prompts.py, budget.py, cache.py
+    notify/            # dispatcher.py, email.py, sms.py
+    api/               # routes.py, mcp.py, webhooks.py, auth.py
+    metrics.py         # business metrics registry, /metrics exposition, Cockpit remote-write push
+    scheduler.py
+    storage/           # object_storage.py (S3 client), archive.py (JSONL raw archive), snapshots.py
+  deploy/helm/cti-vuln-monit/  # Chart.yaml, values.yaml, templates/ (deployment, pvc, secret, service, ingress, cronjob)
+  deploy/grafana/        # ready-to-import Grafana dashboard for the Cockpit metrics (cti-vuln-monit-business-metrics.json)
+  .github/workflows/   # ci.yml: ruff lint, pytest, helm lint + template, MCP smoke tests; podman build on the default branch only
+  deploy/helm/cti-vuln-monit/values.yaml  # Tier A lives in the tierA block; deployed as a ConfigMap (inventory.yaml + rules/*.yaml)
+  tests/               # conftest.py, test_priority.py, test_match.py, test_webhook.py
+  docker-compose.yml   # single app service, for local parity
+  Dockerfile
+  pyproject.toml
+```
+
+## 15. Future evolutions
+
+- GreyNoise integration for internet-wide exploitation signal.
+- Vendor advisory connectors (BSI, CERT-EU, NCSC-NL tracking repos).
+- SBOM-based inventory (import CycloneDX/SPDX instead of manual YAML).
+- Migration path if load grows: swap SQLite for Scaleway Managed PostgreSQL without pipeline changes (SQLAlchemy isolation); the rebuild principle makes the migration a rebuild, not a migration.
+
+## 16. Sources
+
+- Scaleway Virtual Instances pricing (context; compute now reused from the existing cluster): https://www.scaleway.com/en/pricing/virtual-instances/
+- Scaleway Storage pricing (Object Storage and Block Storage): https://www.scaleway.com/fr/tarifs/storage/ (Object Storage One Zone about 0.00803 EUR/GB/month, Glacier about 0.00254 EUR/GB/month, 75 GB free egress; Block Storage on the order of 0.10 EUR/GB/month per third-party reviews of the official page)
+- Scaleway Transactional Email SMTP configuration (relay smtp.tem.scaleway.com, ports 587 STARTTLS / 2465 TLS, Project ID as username, IAM secret key as password): https://www.scaleway.com/en/docs/transactional-email/reference-content/smtp-configuration/
+- Mistral AI SDK documentation: https://docs.mistral.ai/resources/sdks and https://github.com/mistralai/client-python (pip install mistralai, Mistral client, model identifiers such as mistral-small-latest)
+- Prices are indicative, pre-tax, and subject to change; the NFR-8 storage-only budget target absorbs minor price drift.

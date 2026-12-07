@@ -1,0 +1,173 @@
+"""Command-line entry point.
+
+cti serve | run | snapshot | digest | rebuild | archive-consolidate | bump-version | rematch
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+
+
+def _flush_metrics() -> None:
+    """Push metrics to Cockpit (if configured) at the end of a one-shot CLI pass."""
+    from .config import get_settings
+    from .db import get_engine, make_session_factory
+    from .metrics import flush_metrics
+
+    settings = get_settings()
+    flush_metrics(settings, make_session_factory(get_engine(settings.sqlite_path)))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="cti", description="cti-vuln-monit")
+    parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("serve", help="run the HTTP API with uvicorn")
+    run_parser = sub.add_parser("run", help="run the ingestion pipeline once")
+    run_parser.add_argument("--sources", nargs="*", choices=["nvd", "kev", "osv", "certfr", "epss"])
+    sub.add_parser("snapshot", help="snapshot SQLite to Object Storage")
+    sub.add_parser("digest", help="send the pending daily digest")
+    rebuild_parser = sub.add_parser(
+        "rebuild", help="rebuild Tier B: fresh database and full pipeline run"
+    )
+    rebuild_parser.add_argument(
+        "--from-archive",
+        action="store_true",
+        help="replay the Tier C JSONL archive instead of re-polling sources",
+    )
+    cons_parser = sub.add_parser(
+        "archive-consolidate",
+        help="bundle completed months of the Tier C archive into cold tar.zst objects",
+    )
+    cons_parser.add_argument(
+        "--sources", nargs="*", choices=["nvd", "kev", "osv", "certfr", "epss"]
+    )
+    cons_parser.add_argument(
+        "--month", help="consolidate only this completed month (YYYY-MM), all sources"
+    )
+    bump_parser = sub.add_parser(
+        "bump-version",
+        help="set the version in src/cti/__init__.py and Chart.yaml (chart + image tag)",
+    )
+    bump_parser.add_argument("version", nargs="?", help="new version, e.g. 0.21.0")
+    bump_parser.add_argument(
+        "--check",
+        action="store_true",
+        help="only verify that all version locations agree; exit 1 otherwise",
+    )
+    rematch_parser = sub.add_parser(
+        "rematch",
+        help="re-correlate known CVEs against the inventory (run in-pod via kubectl exec)",
+    )
+    rematch_parser.add_argument(
+        "--window-days",
+        type=int,
+        default=0,
+        help="restrict to CVEs updated in the last N days (0 = full re-correlation, default)",
+    )
+
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
+
+    if args.command == "serve":
+        import uvicorn
+
+        from .api import create_app
+
+        uvicorn.run(
+            create_app(),
+            host=os.environ.get("CTI_HOST", "0.0.0.0"),
+            port=int(os.environ.get("CTI_PORT", "8080")),
+        )
+    elif args.command == "run":
+        from .scheduler import run_pipeline_once
+
+        print(run_pipeline_once(sources=args.sources))
+    elif args.command == "digest":
+        from .scheduler import run_digest_once
+
+        print(f"digest items: {run_digest_once()}")
+    elif args.command == "snapshot":
+        from .storage.snapshots import snapshot_sqlite
+
+        print(f"snapshot: {snapshot_sqlite()}")
+        _flush_metrics()
+    elif args.command == "rebuild":
+        from .config import get_settings
+        from .db import get_engine, init_db, make_session_factory
+        from .scheduler import run_pipeline_once
+        from .storage.archive import load_archive_records
+        from .storage.object_storage import ObjectStorage
+
+        settings = get_settings()
+        for suffix in ("", "-wal", "-shm"):
+            path = settings.sqlite_path + suffix
+            if os.path.exists(path):
+                os.remove(path)
+        init_db(get_engine(settings.sqlite_path))
+        if args.from_archive:
+            from .pipeline.normalize import upsert_vulnerability
+
+            records = load_archive_records(settings, ObjectStorage(settings))
+            factory = make_session_factory(get_engine(settings.sqlite_path))
+            with factory() as session:
+                count = 0
+                for record in records:
+                    upsert_vulnerability(session, record)
+                    count += 1
+                session.commit()
+            print(f"rebuild: replayed {count} archived records from Tier C")
+        else:
+            print(run_pipeline_once())
+        _flush_metrics()
+    elif args.command == "archive-consolidate":
+        from .config import get_settings
+        from .storage.archive import (
+            archive_sources,
+            consolidate_completed_months,
+            consolidate_source_month,
+        )
+        from .storage.object_storage import ObjectStorage
+
+        settings = get_settings()
+        storage = ObjectStorage(settings)
+        if args.month:
+            sources = args.sources or archive_sources(settings, storage)
+            results = [
+                consolidate_source_month(settings, storage, source, args.month)
+                for source in sources
+            ]
+        else:
+            results = consolidate_completed_months(settings, storage, sources=args.sources)
+        for result in results:
+            print(result)
+        print(f"archive-consolidate: {len(results)} month(s) processed")
+        _flush_metrics()
+    elif args.command == "bump-version":
+        from .versioning import bump_version, check_versions
+
+        if args.check:
+            ok, report = check_versions()
+            print(report)
+            raise SystemExit(0 if ok else 1)
+        if not args.version:
+            parser.error("bump-version requires a version argument (or --check)")
+        print(bump_version(args.version))
+    elif args.command == "rematch":
+        from .config import get_settings
+        from .db import get_engine, init_db, make_session_factory
+        from .scheduler import reload_inventory
+
+        settings = get_settings().model_copy(update={"rematch_window_days": args.window_days})
+        engine = get_engine(settings.sqlite_path)
+        init_db(engine)
+        with make_session_factory(engine)() as session:
+            print(reload_inventory(session, settings))
+            session.commit()
+
+
+if __name__ == "__main__":
+    main()

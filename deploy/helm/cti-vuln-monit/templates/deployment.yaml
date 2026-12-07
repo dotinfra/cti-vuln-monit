@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cti-vuln-monit.fullname" . }}
+  labels:
+    {{- include "cti-vuln-monit.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: Recreate   # RWO PVC + SQLite: never run two writers simultaneously
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "cti-vuln-monit.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "cti-vuln-monit.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        # Roll the pod when the Tier A ConfigMap (inventory/rules) changes: the
+        # inventory is mounted with subPath, so kubelet never hot-updates the
+        # file in a running pod. A reload (POST /v1/inventory/reload) re-reads
+        # the mounted file without a restart.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "cti-vuln-monit.serviceAccountName" . }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: cti-vuln-monit
+          image: {{ include "cti-vuln-monit.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The image has no ENTRYPOINT (CMD is ["python","-m","cti","serve"]),
+          # so without an explicit command, args alone would exec bare "serve".
+          command: ["python", "-m", "cti"]
+          args: ["serve"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # Version reporting (GET /v1/version, MCP get_version): image tag =
+            # .Chart.AppVersion (the pushed image tag), chart = .Chart.Version.
+            - name: CTI_IMAGE_TAG
+              value: {{ .Chart.AppVersion | quote }}
+            - name: CTI_CHART_VERSION
+              value: {{ .Chart.Version | quote }}
+            {{- range $key, $value := .Values.config }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "cti-vuln-monit.fullname" . }}
+            {{- with .Values.externalSecretName }}
+            - secretRef:
+                name: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.externalApiKeysSecretName }}
+            - secretRef:
+                name: {{ . | quote }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            # Tier A configuration from the ConfigMap (tierA block of values.yaml)
+            - name: config
+              mountPath: /app/inventory.yaml
+              subPath: inventory.yaml
+            - name: config
+              mountPath: /app/rules
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "cti-vuln-monit.fullname" . }}
+        - name: config
+          configMap:
+            name: {{ include "cti-vuln-monit.fullname" . }}-config

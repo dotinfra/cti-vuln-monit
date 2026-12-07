@@ -1,0 +1,211 @@
+name: Release
+
+# SemVer release: pushing a tag vX.Y.Z (optionally with a prerelease suffix)
+# validates the version, builds the container image with podman/buildah
+# (--squash-all: the published image is a SINGLE layer, --sbom: an SPDX SBOM is
+# generated at build time and attached to the image as an OCI attestation) and
+# pushes it to GHCR, then packages + publishes the Helm chart (GitHub release
+# archive + gh-pages chart repository). The application version itself lives in
+# src/cti/__init__.py and Chart.yaml (bump with `python -m cti bump-version X.Y.Z`).
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CHART_DIR: deploy/helm/cti-vuln-monit
+  IMAGE: ghcr.io/${{ github.repository }}
+  CHART_REPO_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
+jobs:
+  validate:
+    name: Validate semver tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '${GITHUB_REF_NAME}' is not a valid semantic version (expected vX.Y.Z, optionally with a prerelease suffix)."
+            exit 1
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+  docker:
+    name: Build and push ${{ matrix.platform }} image (single layer + SBOM)
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+          - platform: linux/arm64
+            arch: arm64
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # arm64 is built under qemu emulation on the amd64 runner
+      - uses: docker/setup-qemu-action@v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Login to GHCR (podman, preinstalled on ubuntu runners)
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build, squash to a single layer, generate the SBOM, push
+        run: |
+          podman build \
+            --platform ${{ matrix.platform }} \
+            --squash-all \
+            --sbom=syft-spdx \
+            --sbom-output sbom-${{ matrix.arch }}.spdx.json \
+            --tag ${{ env.IMAGE }}:${{ env.VERSION }}-${{ matrix.arch }} \
+            --push \
+            .
+
+      - name: Upload SBOM as a build artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sbom-${{ matrix.arch }}
+          path: sbom-${{ matrix.arch }}.spdx.json
+          retention-days: 5
+
+  manifest:
+    name: Publish multi-arch tags and attach the SBOM attestation
+    needs: [validate, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Create and push the multi-arch manifest for each tag
+        run: |
+          set -eux
+          version="${{ env.VERSION }}"
+          major="${version%%.*}"
+          rest="${version#*.}"
+          minor="${rest%%.*}"
+          tags=("${version}" "v${version}" "${major}.${minor}" "${major}" "sha-${GITHUB_SHA::7}")
+          if [[ "${version}" != *-* ]]; then
+            tags+=("latest")
+          fi
+          for tag in "${tags[@]}"; do
+            podman manifest create "${{ env.IMAGE }}:${tag}"
+            podman manifest add "${{ env.IMAGE }}:${tag}" "${{ env.IMAGE }}:${version}-amd64"
+            podman manifest add "${{ env.IMAGE }}:${tag}" "${{ env.IMAGE }}:${version}-arm64"
+            podman manifest push "${{ env.IMAGE }}:${tag}" "${{ env.IMAGE }}:${tag}"
+          done
+
+      - name: Download the SBOM (amd64 image)
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: sbom-amd64
+          path: _sbom
+
+      - name: Resolve the published image digest
+        id: digest
+        run: |
+          digest="$(skopeo inspect --format '{{.Digest}}' "docker://${{ env.IMAGE }}:${{ env.VERSION }}")"
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Attach the SBOM to the image as an OCI attestation (GHCR referrer)
+        uses: actions/attest@v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          sbom-path: _sbom/sbom-amd64.spdx.json
+          push-to-registry: true
+
+  release:
+    name: Package chart, create the release and publish the chart repo
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: azure/setup-helm@v5.1.0
+
+      - name: Configure git
+        run: |
+          git config user.name "${GITHUB_ACTOR}"
+          git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+
+      - name: Set chart version and appVersion from the git tag
+        run: |
+          version="${{ needs.validate.outputs.version }}"
+          sed -i -E "s/^version:.*/version: ${version}/; s/^appVersion:.*/appVersion: \"${version}\"/" "${CHART_DIR}/Chart.yaml"
+          grep -E '^(version|appVersion):' "${CHART_DIR}/Chart.yaml"
+
+      - name: Package chart
+        run: helm package "${CHART_DIR}" --destination _out
+
+      - name: Create the GitHub release on the tag (chart archive attached)
+        uses: softprops/action-gh-release@v3.0.5
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: _out/*.tgz
+          body: |
+            ## Artifacts
+
+            - **Container image**: `ghcr.io/${{ github.repository }}:${{ needs.validate.outputs.version }}` — [GHCR package](https://github.com/${{ github.repository }}/pkgs/container/${{ github.event.repository.name }}). Single-layer image (podman `--squash-all`), multi-arch (amd64/arm64), with an SPDX SBOM attached as an OCI attestation.
+            - **Helm chart**: `.tgz` attached to this release, and published to the GitHub Pages chart repository at `${{ env.CHART_REPO_URL }}` (`index.yaml` at the root of the site)
+
+            Chart `version`/`appVersion` and default `image.tag` for this release: `${{ needs.validate.outputs.version }}`.
+
+      - name: Ensure gh-pages publishing branch exists
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null 2>&1; then
+            echo "gh-pages branch already exists"
+          else
+            tree=$(git mktree < /dev/null)
+            commit=$(git commit-tree "$tree" -m "chore: initialize gh-pages publishing branch")
+            git push origin "$commit:refs/heads/gh-pages"
+            echo "gh-pages branch created"
+          fi
+
+      - name: Publish chart archive and index.yaml to the gh-pages branch
+        run: |
+          git fetch origin gh-pages
+          git worktree add --detach .gh-pages FETCH_HEAD
+          cd .gh-pages
+          cp ../_out/*.tgz .
+          helm repo index . --url "${CHART_REPO_URL}"
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Chart repository already up to date on gh-pages"
+          else
+            git commit -m "chore: publish chart ${{ needs.validate.outputs.version }}"
+            git push origin HEAD:refs/heads/gh-pages || {
+              git fetch origin gh-pages
+              git rebase origin/gh-pages
+              git push origin HEAD:refs/heads/gh-pages
+            }
+          fi

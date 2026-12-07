@@ -1,0 +1,43 @@
+{{- if .Values.snapshot.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "cti-vuln-monit.fullname" . }}-snapshot
+  labels:
+    {{- include "cti-vuln-monit.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.snapshot.schedule | quote }}
+  timeZone: UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 300
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+          containers:
+            - name: curl
+              image: {{ .Values.snapshot.curlImage }}
+              command:
+                - sh
+                - -c
+                - >-
+                  curl -sS --fail-with-body -X POST
+                  -H "Authorization: Bearer $CTI_API_TOKEN"
+                  http://{{ include "cti-vuln-monit.fullname" . }}:{{ .Values.service.port }}/v1/admin/snapshot
+              env:
+                - name: CTI_API_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.snapshot.apiTokenSecretName | default (include "cti-vuln-monit.fullname" .) }}
+                      key: CTI_API_TOKEN
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+{{- end }}

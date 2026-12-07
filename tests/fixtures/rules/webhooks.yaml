@@ -1,0 +1,12 @@
+# Webhook payload schemas (Tier A, FR-9, issue #12).
+# Sources not listed here are accepted free-form (generic CVE reports).
+webhooks:
+  cve-report:
+    type: object
+    required: [cve_id]
+  cve-report-batch:
+    type: object
+    required: [cve_ids]
+  osv:
+    type: object
+    required: [id]

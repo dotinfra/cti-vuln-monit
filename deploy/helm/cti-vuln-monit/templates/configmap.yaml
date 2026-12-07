@@ -1,0 +1,16 @@
+# Tier A configuration (inventory + rules) from values.yaml (tierA), mounted
+# into the pod at /app/inventory.yaml and /app/rules — updating the inventory
+# or the rules is a values change + helm upgrade, no image rebuild needed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cti-vuln-monit.fullname" . }}-config
+  labels:
+    {{- include "cti-vuln-monit.labels" . | nindent 4 }}
+data:
+  inventory.yaml: |
+{{- .Values.tierA.inventory | nindent 8 }}
+  {{- range $name, $content := .Values.tierA.rules }}
+  {{ $name }}.yaml: |
+{{- $content | nindent 8 }}
+  {{- end }}

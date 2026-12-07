@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cti-vuln-monit.fullname" . }}
+  labels:
+    {{- include "cti-vuln-monit.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+  selector:
+    app.kubernetes.io/name: {{ include "cti-vuln-monit.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}

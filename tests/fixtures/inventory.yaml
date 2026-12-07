@@ -1,0 +1,24 @@
+# Test fixture: demo inventory (web-01/api-01) for the acceptance-style tests.
+# Deliberately independent of the real inventory in values.yaml (tierA.inventory).
+# Tier A configuration (PRD FR-3, FR-12): declarative technology inventory.
+# exposure: internet-facing | http-service | internal
+assets:
+  - name: web-01
+    kind: runtime
+    identifiers:
+      keywords: [php]
+    version_ranges:
+      php: ">=8.3,<8.3.36"
+    exposure: internet-facing
+    criticality: high
+    owner: dotinfra
+
+  - name: api-01
+    kind: runtime
+    identifiers:
+      keywords: [go, golang]
+    version_ranges:
+      go: ">=1.23,<1.23.10"
+    exposure: internal
+    criticality: medium
+    owner: dotinfra

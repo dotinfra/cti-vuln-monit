@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cti-vuln-monit"
+# Single source of truth for the app version: src/cti/__init__.py (__version__),
+# read here as a dynamic version. Chart/image version lives in Chart.yaml.
+dynamic = ["version"]
+description = "Cyber threat intelligence and vulnerability monitoring (CVE / KEV / EPSS / OSV / CERT-FR)"
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [
+    "apscheduler>=3.10,<4",
+    "fastapi>=0.115",
+    "feedparser>=6.0",
+    "httpx>=0.27",
+    "jinja2>=3.1",
+    # SDK 3.x (Speakeasy-generated), latest 3.x resolved. Upper bound <4: a major
+    # bump may again move the client (v3 already broke the v1 top-level import).
+    # The client import is version-aware in src/cti/analyzer/mistral.py.
+    "mistralai>=3,<4",
+    "packaging>=24",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "pyyaml>=6.0",
+    "sqlalchemy>=2.0",
+    "uvicorn>=0.30",
+    # Cold Tier C bundles: monthly tar.zst archives (issue #20).
+    "zstandard>=0.23",
+]
+
+[project.optional-dependencies]
+s3 = ["boto3>=1.34"]
+mcp = ["mcp>=1.0"]
+dev = [
+    "pytest>=8",
+    "respx>=0.21",
+    "ruff>=0.5",
+]
+
+[project.scripts]
+cti = "cti.__main__:main"
+
+[tool.hatch.version]
+path = "src/cti/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cti"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

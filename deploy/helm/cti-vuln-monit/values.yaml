@@ -1,0 +1,221 @@
+# Default values for cti-vuln-monit.
+
+replicaCount: 1
+
+image:
+  # Image published on GHCR by the release workflow (tag vX.Y.Z): the default
+  # tag below resolves to the published image tag (.Chart.appVersion).
+  repository: ghcr.io/dotinfra/cti-vuln-monit
+  tag: ""            # defaults to .Chart.appVersion (the published image tag)
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: true
+  className: nginx   # adjust to the ingress controller installed on your cluster
+  host: cti.example.com
+  tls:
+    enabled: false
+    secretName: ""
+
+# Cost-optimized sizing (architecture doc, section 11): one replica, RWO PVC.
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClassName: ""   # empty = cluster default; ReadWriteOnce required (SQLite single writer)
+  accessModes:
+    - ReadWriteOnce
+
+# Non-secret configuration, passed as CTI_ environment variables.
+config:
+  CTI_SQLITE_PATH: /data/cti.db
+  CTI_SCHEDULER_ENABLED: "true"
+  # Tier A config, mounted from the chart ConfigMap (templates/configmap.yaml)
+  CTI_INVENTORY_PATH: /app/inventory.yaml
+  CTI_RULES_PATH: /app/rules
+  CTI_MISTRAL_MODEL: mistral-small-latest   # 256k context, enough for the analyzer prompts
+  # empty = API default (none for mistral-small-latest); "high" enables reasoning (more output tokens and latency)
+  CTI_MISTRAL_REASONING_EFFORT: ""
+  CTI_AI_DAILY_TOKEN_BUDGET: "400000"      # doubled default to absorb reasoning tokens
+  CTI_S3_ENDPOINT: https://s3.fr-par.scw.cloud
+  CTI_S3_BUCKET: cti-vuln-monit
+  CTI_SMS_PROVIDER: "free"   # free | generic
+  # Scaleway Transactional Email relay (already in place for the cluster)
+  CTI_SMTP_HOST: smtp.tem.scaleway.com
+  CTI_SMTP_PORT: "587"                          # STARTTLS
+  CTI_SMTP_SECURE: "false"                      # true = implicit TLS (SMTP_SSL), ex. port 2465
+  CTI_EMAIL_FROM: cti-vuln-monit@example.com     # must be on the TEM-validated domain
+  CTI_EMAIL_TO: '["oncall@example.com"]'        # JSON array, parsed by pydantic-settings
+  # Observability (NFR-4): push of business metrics to Scaleway Cockpit
+  # (Prometheus remote write, src/cti/metrics.py). CTI_COCKPIT_PUSH_URL is the
+  # push URL of the Cockpit metrics data source (Scaleway console: Cockpit >
+  # Data sources > metrics), e.g.
+  # https://<data-source-id>.metrics.cockpit.fr-par.scw.cloud/api/v1/push
+  # Auth is by IAM API key (the Cockpit token resource is deprecated): the push
+  # requests send CTI_COCKPIT_SECRET_KEY in the X-Auth-Token header — the only
+  # scheme the push endpoint accepts (X-Scw-* signatures get a 401 there).
+  # secrets.cockpitSecretKey below, or the external secret. Empty URL
+  # (default): push disabled, GET /metrics stays available.
+  CTI_COCKPIT_PUSH_INTERVAL_SECONDS: "60"
+
+# Tier A configuration, rendered into the ConfigMap (templates/configmap.yaml)
+# and mounted at /app/inventory.yaml and /app/rules. Updating the inventory or
+# the rules here + helm upgrade is enough: no image rebuild needed.
+tierA:
+  # Default inventory is a demo (web-01 PHP / api-01 Go); override it with your
+  # real stack in your private environment values file (gitignored).
+  inventory: |
+    # Tier A configuration (PRD FR-3, FR-12): declarative technology inventory.
+    # exposure: internet-facing | http-service | internal
+    assets:
+      - name: web-01
+        kind: runtime
+        identifiers:
+          keywords: [php]
+        version_ranges:
+          php: ">=8.3,<8.3.36"
+        exposure: internet-facing
+        criticality: high
+        owner: dotinfra
+      - name: api-01
+        kind: runtime
+        identifiers:
+          keywords: [go, golang]
+        version_ranges:
+          go: ">=1.23,<1.23.10"
+        exposure: internal
+        criticality: medium
+        owner: dotinfra
+  rules:
+    keywords: |
+      # Tier A configuration (PRD FR-5): keywords signalling potential HTTP exploitability.
+      # Case-insensitive match against vulnerability title and description.
+      preauth_keywords:
+        - unauthenticated
+        - pre-auth
+        - without authentication
+        - no authentication required
+        - remote code execution
+        - remote command execution
+        - remotely exploitable
+        - unauthenticated rce
+      http_service_keywords:
+        - http request
+        - web request
+        - post request
+        - crafted request
+    priority: |
+      # Tier A configuration: thresholds for the deterministic priority engine
+      # (PRD FR-5; architecture doc section 7, normative pseudocode).
+      cvss_high: 8.0
+      epss_attention: 0.1
+      cvss_http_exploitable: 9.0
+      ai_confidence: 0.8
+    webhooks: |
+      # Webhook payload schemas (Tier A, FR-9, issue #12).
+      # Sources not listed here are accepted free-form (generic CVE reports).
+      webhooks:
+        cve-report:
+          type: object
+          required: [cve_id]
+        cve-report-batch:
+          type: object
+          required: [cve_ids]
+        osv:
+          type: object
+          required: [id]
+# Name of a pre-existing Kubernetes secret (same namespace) whose keys are
+# already named with the CTI_ prefix and are injected via envFrom, after the
+# chart-managed secret. Used when credentials are provisioned outside Helm,
+# e.g. by your IaC (it creates "cti-credentials" with
+# CTI_S3_ACCESS_KEY / CTI_S3_SECRET_KEY / CTI_SMTP_USER / CTI_SMTP_PASSWORD).
+# Leave empty to use only the chart-managed secret below.
+externalSecretName: ""
+
+# Name of a second pre-existing Kubernetes secret (same namespace) holding the
+# external API keys: CTI_MISTRAL_API_KEY and CTI_NVD_API_KEY. Injected via
+# envFrom after externalSecretName, so it wins over the chart-managed secret on
+# conflicts. Use it to keep third-party API keys out of the generic credentials
+# secret (e.g. your IaC provisions "cti-external-api-keys" with
+# just those two keys). Leave empty to set them via secrets.mistralApiKey /
+# secrets.nvdApiKey below.
+externalApiKeysSecretName: ""
+
+# Secret values. Provide with --set-string, helm secrets or an ExternalSecret.
+# Leave a key empty when externalSecretName provides it (keys are then injected
+# from the external secret and not emitted in the chart-managed secret).
+# secrets.mistralApiKey / secrets.nvdApiKey are likewise left empty when
+# externalApiKeysSecretName provides CTI_MISTRAL_API_KEY / CTI_NVD_API_KEY.
+secrets:
+  apiToken: "change-me"
+  webhookSecret: "change-me"
+  webhookSecretPrevious: ""
+  mistralApiKey: ""
+  nvdApiKey: ""
+  s3AccessKey: ""
+  s3SecretKey: ""
+  smtpUser: ""
+  smtpPassword: ""
+  smsUser: ""
+  smsPassword: ""
+  # Scaleway Cockpit remote write (CTI_COCKPIT_PUSH_URL in config), authenticated
+  # by IAM API key (the Cockpit token resource is deprecated): each push request
+  # sends the secret key in the X-Auth-Token header, per the Scaleway docs for
+  # the push endpoint. Leave empty when they come from the external
+  # secret (externalSecretName), like the other prod credentials.
+  cockpitAccessKey: ""
+  cockpitSecretKey: ""
+  cockpitProjectId: ""
+
+# Daily snapshot (RPO 24 h): a curl CronJob calls POST /v1/admin/snapshot on the
+# API. This avoids mounting the RWO PVC in a second pod and keeps the SQLite
+# backup inside the running process (WAL-consistent, architecture doc, section 11).
+snapshot:
+  enabled: true
+  schedule: "30 3 * * *"
+  curlImage: curlimages/curl:8.10.1
+  # Secret holding CTI_API_TOKEN for the snapshot CronJob. Empty = the
+  # chart-managed secret; set it when the token comes from externalSecretName.
+  apiTokenSecretName: ""
+
+# Egress filtering (issue #13, architecture doc section 12): the pod only
+# talks to the allowlisted CTI sources, the Mistral API, the SMS/email relays,
+# Scaleway S3 and kube-dns. Rendered by templates/networkpolicy.yaml.
+networkPolicy:
+  enabled: true
+  # Some CNIs (e.g. Calico) cannot filter egress by DNS name with a vanilla
+  # NetworkPolicy, so the egress rule is port-based (443 + smtpPorts + DNS 53) and this
+  # host list is the documented allowlist — keep it in sync with the
+  # connector/notify/analyzer/metrics URLs.
+  hosts:
+    - services.nvd.nist.gov
+    - www.cisa.gov
+    - api.first.org
+    - api.osv.dev
+    - www.cert.ssi.gouv.fr
+    - api.mistral.ai
+    - smsapi.free-mobile.fr
+    - s3.fr-par.scw.cloud
+    - smtp.tem.scaleway.com
+    # Cockpit push endpoint (CTI_COCKPIT_PUSH_URL): any data source in fr-par,
+    # i.e. <data-source-id>.{metrics,logs,traces}.cockpit.fr-par.scw.cloud
+    - "**.cockpit.fr-par.scw.cloud"
+  # SMTP ports allowed in egress (TEM relay: 587 STARTTLS, 2465 implicit TLS)
+  smtpPorts: [587, 2465]

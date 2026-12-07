@@ -1,0 +1,82 @@
+# Configuration Dependabot — cti-vuln-monit
+# Doc : https://docs.github.com/fr/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+#
+# Les mises à jour de sécurité (CVE) sont ouvertes dès leur publication,
+# indépendamment de la planification ci-dessous : les `schedule` ne règlent
+# que les mises à jour de version régulières.
+
+version: 2
+
+updates:
+  # Dépendances Python : pyproject.toml + uv.lock (le lockfile uv est suivi
+  # nativement par l'écosystème "pip"). Les bornes du pyproject
+  # (ex. mistralai>=3,<4) sont respectées par Dependabot.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Europe/Paris"
+    open-pull-requests-limit: 5
+    rebase-strategy: "auto"
+    labels:
+      - "dependencies"
+      - "python"
+    groups:
+      # Une seule PR pour toutes les mises à jour de version (dans la
+      # limite des bornes du pyproject) pour garder la liste des PR lisible.
+      python-version-updates:
+        patterns:
+          - "*"
+        applies-to: "version-updates"
+
+  # Image de base du Dockerfile : debian:trixie-slim (tag flottant, le
+  # digest est rafraîchi) + la directive "# syntax=docker/dockerfile:1".
+  # Hors périmètre de Dependabot : PYTHON_VERSION=3.15.2 (ENV) et
+  # "pip install uv==0.11.13" dans le Dockerfile.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Europe/Paris"
+    open-pull-requests-limit: 3
+    rebase-strategy: "auto"
+    labels:
+      - "dependencies"
+      - "docker"
+
+  # Actions GitHub des workflows .github/workflows/*.yml
+  # (actions/checkout, actions/setup-python, azure/setup-helm,
+  #  docker/*, softprops/action-gh-release).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "10:00"
+      timezone: "Europe/Paris"
+    open-pull-requests-limit: 3
+    rebase-strategy: "auto"
+    labels:
+      - "dependencies"
+      - "github-actions"
+
+  # Chart Helm : seules les images taguées dans les values sont suivies,
+  # ici curlImage (curlimages/curl) utilisé par le cronjob de snapshot.
+  # L'image applicative a `tag: ""` (défaut = appVersion du Chart.yaml,
+  # bumpé par le process de release) : rien à suivre ici.
+  - package-ecosystem: "docker"
+    directory: "/deploy/helm/cti-vuln-monit"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
+      timezone: "Europe/Paris"
+    open-pull-requests-limit: 2
+    rebase-strategy: "auto"
+    labels:
+      - "dependencies"
+      - "helm"

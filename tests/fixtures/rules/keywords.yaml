@@ -1,0 +1,17 @@
+# Tier A configuration (PRD FR-5): keywords signalling potential HTTP exploitability.
+# Case-insensitive match against vulnerability title and description.
+preauth_keywords:
+  - unauthenticated
+  - pre-auth
+  - without authentication
+  - no authentication required
+  - remote code execution
+  - remote command execution
+  - remotely exploitable
+  - unauthenticated rce
+
+http_service_keywords:
+  - http request
+  - web request
+  - post request
+  - crafted request

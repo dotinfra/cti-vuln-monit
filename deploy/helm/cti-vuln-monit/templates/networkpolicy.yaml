@@ -1,0 +1,41 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cti-vuln-monit.fullname" . }}
+  labels:
+    {{- include "cti-vuln-monit.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "cti-vuln-monit.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+    # DNS resolution via kube-dns
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # HTTPS (443) to the allowlisted hosts in networkPolicy.hosts, plus SMTP
+    # (587 STARTTLS / 2465 implicit TLS). Vanilla NetworkPolicy cannot filter
+    # egress by DNS name on all CNIs (ipBlock only, and those IPs rotate), so
+    # this rule is port-based and the host list is kept as documentation in
+    # values.yaml.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+        {{- range .Values.networkPolicy.smtpPorts }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+{{- end }}

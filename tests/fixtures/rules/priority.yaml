@@ -1,0 +1,6 @@
+# Tier A configuration: thresholds for the deterministic priority engine
+# (PRD FR-5; architecture doc section 7, normative pseudocode).
+cvss_high: 8.0
+epss_attention: 0.1
+cvss_http_exploitable: 9.0
+ai_confidence: 0.8

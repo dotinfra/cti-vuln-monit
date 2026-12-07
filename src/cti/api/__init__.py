@@ -1,0 +1,151 @@
+"""HTTP API factory (FR-7, FR-8, FR-9): REST, webhooks, optional MCP mount."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from contextlib import asynccontextmanager
+
+import anyio
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from .. import __version__
+from ..config import Settings, get_settings
+from ..db import get_engine, init_db, make_session_factory
+from ..metrics import CockpitPusher, cockpit_push_loop, get_metrics
+from . import routes, webhooks
+
+logger = logging.getLogger(__name__)
+
+
+class ApiMetricsMiddleware(BaseHTTPMiddleware):
+    """Counts API requests and durations per route template (NFR-4)."""
+
+    async def dispatch(self, request: Request, call_next):
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except (anyio.EndOfStream, RuntimeError) as exc:
+            # Client (LB/gateway) went away mid-request — e.g. gateway timeout
+            # on a long-running endpoint. Nothing to send back; log quietly
+            # instead of an ERROR traceback. Re-raise real bugs.
+            if isinstance(exc, RuntimeError) and "No response returned" not in str(exc):
+                raise
+            logger.info("client disconnected during %s %s", request.method, request.url.path)
+            response = PlainTextResponse("client disconnected", status_code=499)
+        route = request.scope.get("route")
+        path = getattr(route, "path", None) or request.url.path
+        # Mounted sub-apps (e.g. /mcp) have their own state: use the process-wide
+        # registry, which is the same object as app.state.metrics on the main app.
+        metrics = getattr(request.app.state, "metrics", None) or get_metrics()
+        metrics.inc_counter(
+            "cti_api_requests_total", {"route": path, "status": str(response.status_code)}
+        )
+        metrics.observe_histogram(
+            "cti_api_request_duration_seconds", time.perf_counter() - started, {"route": path}
+        )
+        return response
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    engine = get_engine(settings.sqlite_path)
+    init_db(engine)
+    session_factory = make_session_factory(engine)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        scheduler = None
+        if settings.scheduler_enabled:
+            from ..scheduler import build_scheduler
+
+            scheduler = build_scheduler(settings)
+            scheduler.start()
+            logger.info("scheduler started")
+        push_task = None
+        if CockpitPusher(settings).enabled:
+            push_task = asyncio.create_task(
+                cockpit_push_loop(settings, session_factory=session_factory)
+            )
+            logger.info(
+                "cockpit metrics push started (every %ss)",
+                settings.cockpit_push_interval_seconds,
+            )
+        mcp_manager = None
+        mcp_cm = None
+        from .mcp import mcp_session_manager
+
+        mcp_subapp = getattr(app.state, "mcp_subapp", None)
+        if mcp_subapp is not None:
+            mcp_manager = mcp_session_manager(mcp_subapp)
+            if mcp_manager is not None:
+                mcp_cm = mcp_manager.run()
+                await mcp_cm.__aenter__()
+                logger.info("mcp session manager started")
+        yield
+        if push_task is not None:
+            push_task.cancel()
+            try:
+                await push_task
+            except asyncio.CancelledError:
+                pass
+            logger.info("cockpit metrics push stopped")
+        if mcp_cm is not None:
+            await mcp_cm.__aexit__(None, None, None)
+            logger.info("mcp session manager stopped")
+        if scheduler is not None:
+            scheduler.shutdown(wait=False)
+            logger.info("scheduler stopped")
+
+    app = FastAPI(title="cti-vuln-monit", version=__version__, lifespan=lifespan)
+    app.state.settings = settings
+    app.state.engine = engine
+    app.state.session_factory = session_factory
+    app.state.metrics = get_metrics()
+    app.add_middleware(ApiMetricsMiddleware)
+    app.include_router(routes.router)
+    app.include_router(webhooks.router)
+
+    mcp_app = None
+    try:
+        from .mcp import build_mcp_app
+
+        mcp_app = build_mcp_app(session_factory, settings)
+    except ImportError:
+        logger.info("mcp package not installed, MCP endpoint disabled")
+    if mcp_app is not None:
+        # Token decision (issue #11): MCP inherits the API bearer token —
+        # one secret to rotate, one client config, and the tool surface is
+        # strictly read-mostly queries on the same data as the REST API.
+        from .auth import check_token
+
+        class _McpAuthMiddleware:
+            def __init__(self, app_asgi):
+                self.app_asgi = app_asgi
+
+            async def __call__(self, scope, receive, send):
+                if scope["type"] == "http":
+                    request = Request(scope, receive)
+                    auth = request.headers.get("authorization", "")
+                    token = auth.removeprefix("Bearer ").strip() if auth else ""
+                    try:
+                        check_token(request, token)
+                    except HTTPException as exc:
+                        response = JSONResponse(
+                            {"detail": exc.detail}, status_code=exc.status_code
+                        )
+                        await response(scope, receive, send)
+                        return
+                await self.app_asgi(scope, receive, send)
+
+        app.state.mcp_subapp = mcp_app  # raw sub-app, for the lifespan
+        app.mount("/mcp", _McpAuthMiddleware(mcp_app))
+        logger.info("MCP server mounted at /mcp (bearer token required)")
+
+    # Store the MCP sub-app so the lifespan can start its session manager
+    # (mcp 2.x requires an explicit task group; 1.x apps self-manage).
+
+    return app

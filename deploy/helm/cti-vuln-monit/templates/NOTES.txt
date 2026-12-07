@@ -1,0 +1,29 @@
+cti-vuln-monit has been deployed.
+
+1. Retrieve the API token:
+{{- if .Values.externalSecretName }}
+   kubectl get secret {{ .Values.externalSecretName }} -n {{ .Release.Namespace }} -o jsonpath='{.data.CTI_API_TOKEN}' | base64 -d
+{{- else }}
+   kubectl get secret {{ include "cti-vuln-monit.fullname" . }} -o jsonpath='{.data.CTI_API_TOKEN}' | base64 -d
+{{- end }}
+
+2. Port-forward locally:
+   kubectl port-forward svc/{{ include "cti-vuln-monit.fullname" . }} 8080:{{ .Values.service.port }}
+
+3. Health check:
+   curl http://localhost:8080/v1/health
+{{- if .Values.ingress.enabled }}
+
+Ingress host: {{ .Values.ingress.host }}
+{{- end }}
+
+{{- if .Values.externalSecretName }}
+Credentials from external secret: {{ .Values.externalSecretName }} (provisioned outside Helm, e.g. by Terraform).
+{{- end }}
+{{- if .Values.externalApiKeysSecretName }}
+External API keys (CTI_MISTRAL_API_KEY, CTI_NVD_API_KEY) from secret: {{ .Values.externalApiKeysSecretName }}.
+{{- end }}
+Daily snapshot CronJob: {{ .Values.snapshot.schedule }} (UTC), calls POST /v1/admin/snapshot.
+
+Important: do not scale past 1 replica. SQLite on a ReadWriteOnce PVC is single-writer
+by design (architecture doc, section 11).

@@ -1,0 +1,27 @@
+# Local development parity (architecture doc, section 11).
+# The production deployment is the Helm chart in deploy/helm/cti-vuln-monit.
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      CTI_SQLITE_PATH: /data/cti.db
+      CTI_API_TOKEN: dev-token
+      CTI_WEBHOOK_SECRET: dev-secret
+      CTI_SCHEDULER_ENABLED: "true"
+      # Tier A config is not baked into the image: mount local files like the
+      # Helm ConfigMap does. Extract them from the chart values first:
+      #   yq '.tierA.inventory' deploy/helm/cti-vuln-monit/values.yaml > inventory.yaml
+      #   mkdir -p rules && for r in keywords priority webhooks; do
+      #     yq ".tierA.rules.$r" deploy/helm/cti-vuln-monit/values.yaml > rules/$r.yaml
+      #   done
+      CTI_INVENTORY_PATH: /app/inventory.yaml
+      CTI_RULES_PATH: /app/rules
+    volumes:
+      - cti-data:/data
+      - ./inventory.yaml:/app/inventory.yaml:ro
+      - ./rules:/app/rules:ro
+
+volumes:
+  cti-data:
