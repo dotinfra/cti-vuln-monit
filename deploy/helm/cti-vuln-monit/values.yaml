@@ -210,6 +210,8 @@ networkPolicy:
     - api.first.org
     - api.osv.dev
     - www.cert.ssi.gouv.fr
+    - api.github.com
+    - cveawg.mitre.org
     - api.mistral.ai
     - smsapi.free-mobile.fr
     - s3.fr-par.scw.cloud
