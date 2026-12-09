@@ -345,6 +345,19 @@ Enriched re-send (P0/P1, PRD U1): after the immediate SMS/email has been sent, t
 
 Webhook fast-ack path (the only 5-second budget): verify HMAC, persist webhook_events (raw payload to Object Storage, row to SQLite), respond HTTP 202 — all synchronously, in well under a second at this scale; correlation and AI analysis happen asynchronously in a background task. The ack_ms field records the measured acknowledgment time.
 
+Scheduler jobs and cadences (APScheduler, `build_scheduler` in `src/cti/scheduler.py`; all cron times UTC):
+
+| Job id | Sources / task | Trigger | Setting |
+|---|---|---|---|
+| `certfr` | CERT-FR | every `CTI_POLL_CERTFR_MINUTES` (default 15 min) | `poll_certfr_minutes` |
+| `nvd-kev-ghsa-cveorg` | NVD, CISA KEV, GHSA, CVE.org | every `CTI_POLL_NVD_MINUTES` (default 30 min) | `poll_nvd_minutes` |
+| `osv` | OSV.dev | every `CTI_POLL_OSV_MINUTES` (default 120 min) | `poll_osv_minutes` |
+| `epss` | FIRST EPSS | cron 04:15 | — |
+| `digest` | daily notification digest | cron 08:00 | — |
+| `archive-consolidate` | Tier C cold bundles | cron 02:30 | — |
+
+All jobs run with `max_instances=1` and `coalesce=True`: a missed run (pod restart) executes once on wake-up and the backlog is merged, never piled up.
+
 Scheduler placement: the default keeps the scheduler in the always-on pod (single writer on SQLite). An alternative Kubernetes-idiomatic mode runs ingestion as a CronJob (python -m cti run, one pass per invocation); it requires the RWO volume to be attached to a single pod at a time and is acceptable because ingestion cadence (minutes) does not collide with the pod's webhook writes if run outside the always-on pod's process. The final choice is an M0 decision recorded in the PRD open questions; the single-pod design is the reference.
 
 Write-lock discipline (0.24.1): even in the single-pod design, several writers share the SQLite file in one process (scheduler jobs, webhook background tasks, API/MCP handlers). Two layers prevent `database is locked` failures: (1) `db.write_lock`, a `threading.Lock` held around every long write section (`run_pipeline_once`, `reload_inventory`, `run_digest_once`, `process_webhook_event`), serializing in-pod writers — readers are never blocked (WAL); (2) `busy_timeout=30 s` on every connection (`get_engine`), so any remaining writer (in-pod short writes like the webhook ack path, or external ones like `kubectl exec cti rematch`) waits for the write lock up to 30 s instead of failing.

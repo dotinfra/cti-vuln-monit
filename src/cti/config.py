@@ -106,7 +106,6 @@ class Settings(BaseSettings):
     # Poll cadences (NFR-1)
     poll_certfr_minutes: int = 15
     poll_nvd_minutes: int = 30
-    poll_kev_minutes: int = 30
     poll_osv_minutes: int = 120
 
     # Version reporting (GET /v1/version, MCP get_version): the Helm chart injects
