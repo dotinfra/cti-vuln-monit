@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.2.0
+
+version-change notification: at boot the running (app, image) version is compared with the last one persisted in `connector_state` (`app_version`); on a change (deploy / helm upgrade) an email is sent to the configured recipients and the new version is persisted (first boot sends nothing). Best effort (a failure never blocks startup), metric `cti_version_change_notifications_total{status}`. New `src/cti/version_notif.py`, called from the app lifespan. Also adds project skills under `skills/` (release, add-ingestion-source, review-pr, debug-ingestion), referenced from `AGENTS.md`.
+
+
 ### 1.1.2
 
 no more skipped events between polls (PR #6, regression for CVE-2026-124275): the cveorg connector persists a cursor (last processed cvelistV5 commit SHA) in `connector_state` and pages the commits list (100/page) until the cursor, so no commit is ever skipped whatever the volume; the cursor only advances over processed commits, so a cycle truncated by the rate-limit caps resumes on the next run and a failed commit detail is retried. The GHSA connector pages the whole `updated >= 48h` window of `GET /advisories` (sorted by updated desc) instead of the first page only, deduplicating by `ghsa_id` across pages. `Connector` gains an optional `cursor` attribute, restored/persisted by the scheduler next to the HTTP validators. New tests: cursor advance/skip/pagination/cap/retry, end-to-end cursor persistence across two pipeline runs, upsert idempotence.

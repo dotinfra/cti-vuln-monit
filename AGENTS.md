@@ -17,3 +17,6 @@ A new source name must be wired in all of these places (enforced by `tests/test_
 
 ## Secrets
 Secrets come only from `CTI_*` environment variables / Kubernetes secrets — never hardcoded, logged, or committed.
+
+## Skills
+Reusable procedures live in `skills/`: `release.md` (tag + publish), `add-ingestion-source.md` (new feed wiring), `review-pr.md` (PR review checklist), `debug-ingestion.md` (source debugging).

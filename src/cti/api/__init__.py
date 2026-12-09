@@ -58,6 +58,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        from ..version_notif import check_and_notify_version_change
+
+        with session_factory() as session:
+            check_and_notify_version_change(session, settings)
         scheduler = None
         if settings.scheduler_enabled:
             from ..scheduler import build_scheduler
