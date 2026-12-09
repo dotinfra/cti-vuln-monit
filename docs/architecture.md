@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.1.1
+
+fixes around the 1.1.0 sources: the GHSA connector now calls `GET /advisories` (the `/search/advisories` route does not exist and returned 404 in prod; response is a bare array, focused lookups use `cve_id`), the release workflow `manifest` job gains `artifact-metadata: write` so the SBOM attestation is actually attached to the published image, the per-source scheduler cadences are documented in section 8, and the changelog/source lists are kept in sync (enforced by `tests/test_release_rules.py` + `AGENTS.md`). Dead settings `poll_kev_minutes` removed.
+
+
 ### 1.1.0
 
 new ingestion sources (PR #4): GitHub Advisory Database (GHSA, `api.github.com/search/advisories`) and CVE.org CVE List v5 (recent `cvelistV5` commits, resolved per-commit through the GitHub single-commit API, CNA records fetched from `cveawg.mitre.org`), polled every 30 min alongside NVD/KEV. Closes the detection gap for CNA advisories published outside NVD/OSV (e.g. CVE-2026-124275, kube-apiserver RCE). Optional `CTI_GITHUB_TOKEN` (any read-only token) raises the GitHub rate limit from 60 to 5000 requests/hour. New connectors `src/cti/connectors/ghsa.py` / `cveorg.py`, normalization handlers in `pipeline/normalize.py`, new `ghsa`/`cveorg` metric label values, egress allowlist entries `api.github.com` + `cveawg.mitre.org`.
