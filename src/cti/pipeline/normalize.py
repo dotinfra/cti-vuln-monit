@@ -242,19 +242,30 @@ def _ghsa_cvss(payload: dict) -> tuple[float, str]:
 
 
 def _ghsa(session: Session, record) -> list[Vulnerability]:
-    """Normalize a GHSA advisory record. Extracts CVE aliases and GHSA-native data."""
+    """Normalize a GHSA advisory record. Extracts CVE identifiers and GHSA-native data."""
     payload = record.payload
-    cve_ids = [a.upper() for a in payload.get("aliases", []) if a.upper().startswith("CVE-")]
+    cve_ids = {
+        str(ident.get("value", "")).upper()
+        for ident in payload.get("identifiers", []) or []
+        if ident.get("type") == "CVE"
+    }
+    if payload.get("cve_id"):
+        cve_ids.add(str(payload["cve_id"]).upper())
+    cve_ids.update(
+        a.upper() for a in payload.get("aliases", []) or [] if a.upper().startswith("CVE-")
+    )
+    cve_ids = sorted(c for c in cve_ids if c.startswith("CVE-"))
     ghsa_id = payload.get("ghsa_id", record.external_id)
     score, vector = _ghsa_cvss(payload)
+    description = payload.get("description") or payload.get("details") or ""
     out = []
     for cve_id in cve_ids:
         vuln = get_or_create_vulnerability(session, cve_id)
-        text = f"{payload.get('summary', '')} {payload.get('details', '')}"
+        text = f"{payload.get('summary', '')} {description}"
         if payload.get("summary") and not vuln.title:
             vuln.title = payload["summary"][:200]
-        if payload.get("details") and not vuln.description:
-            vuln.description = payload["details"]
+        if description and not vuln.description:
+            vuln.description = description
         if score:
             _merge_cvss(vuln, score, vector)
         if is_http_exploitable(text):

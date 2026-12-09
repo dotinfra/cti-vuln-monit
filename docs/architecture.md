@@ -6,6 +6,16 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.1.1
+
+fixes around the 1.1.0 sources: the GHSA connector now calls `GET /advisories` (the `/search/advisories` route does not exist and returned 404 in prod; response is a bare array, focused lookups use `cve_id`), the release workflow `manifest` job gains `artifact-metadata: write` so the SBOM attestation is actually attached to the published image, the per-source scheduler cadences are documented in section 8, and the changelog/source lists are kept in sync (enforced by `tests/test_release_rules.py` + `AGENTS.md`). Dead settings `poll_kev_minutes` removed.
+
+
+### 1.1.0
+
+new ingestion sources (PR #4): GitHub Advisory Database (GHSA, `api.github.com/search/advisories`) and CVE.org CVE List v5 (recent `cvelistV5` commits, resolved per-commit through the GitHub single-commit API, CNA records fetched from `cveawg.mitre.org`), polled every 30 min alongside NVD/KEV. Closes the detection gap for CNA advisories published outside NVD/OSV (e.g. CVE-2026-124275, kube-apiserver RCE). Optional `CTI_GITHUB_TOKEN` (any read-only token) raises the GitHub rate limit from 60 to 5000 requests/hour. New connectors `src/cti/connectors/ghsa.py` / `cveorg.py`, normalization handlers in `pipeline/normalize.py`, new `ghsa`/`cveorg` metric label values, egress allowlist entries `api.github.com` + `cveawg.mitre.org`.
+
+
 ### 1.0.5
 
 security fix (CodeQL information exposure through exceptions): raw `str(exc)` is never returned to API/MCP clients anymore. `POST /v1/admin/snapshot` answers a static 502 (full exception in server logs only), the MCP bootstrap reports the ImportError type name only, and notification errors (dispatch + smoke test, stored in `Notification.error` and served by `GET /v1/alerts/{id}`) are sanitized to `<ExceptionType> (HTTP <status>)` via a new `_public_error()` helper — `SmsError` now carries `status_code`. Provider exceptions can embed the request URL (e.g. the SMS API key in the query string); the detailed operator message stays in the logs. Tests assert the sanitized format and that raw messages no longer leak.
@@ -203,7 +213,7 @@ flowchart LR
 | Component | Technology | Responsibility |
 |---|---|---|
 | Deployment (1 replica) | Python, Uvicorn + APScheduler in one pod | Hosts API, scheduler, and webhook receiver; single process avoids multi-writer SQLite |
-| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS; return raw source records |
+| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records; return raw source records |
 | Normalizer | Pure functions | Map source records to canonical model; dedup by CVE ID and GHSA alias; archive raw payloads to Object Storage |
 | Storage | SQLite (WAL mode) on a PVC (RWO), SQLAlchemy, Alembic | Canonical vulnerability model, inventory cache, matches, alerts, notifications, AI analyses |
 | Object Storage client | S3-compatible client (boto3 or scaleway SDK) | Raw record archive (JSONL), daily DB snapshots; bucket in the Paris region; Glacier lifecycle after 90 days |
@@ -339,6 +349,19 @@ Enriched re-send (P0/P1, PRD U1): after the immediate SMS/email has been sent, t
 6. Priority engine classifies each match; dispatcher routes notifications per FR-6 of the PRD (P0/P1: immediate send first, then one enriched re-send per channel once the AI analysis lands).
 
 Webhook fast-ack path (the only 5-second budget): verify HMAC, persist webhook_events (raw payload to Object Storage, row to SQLite), respond HTTP 202 — all synchronously, in well under a second at this scale; correlation and AI analysis happen asynchronously in a background task. The ack_ms field records the measured acknowledgment time.
+
+Scheduler jobs and cadences (APScheduler, `build_scheduler` in `src/cti/scheduler.py`; all cron times UTC):
+
+| Job id | Sources / task | Trigger | Setting |
+|---|---|---|---|
+| `certfr` | CERT-FR | every `CTI_POLL_CERTFR_MINUTES` (default 15 min) | `poll_certfr_minutes` |
+| `nvd-kev-ghsa-cveorg` | NVD, CISA KEV, GHSA, CVE.org | every `CTI_POLL_NVD_MINUTES` (default 30 min) | `poll_nvd_minutes` |
+| `osv` | OSV.dev | every `CTI_POLL_OSV_MINUTES` (default 120 min) | `poll_osv_minutes` |
+| `epss` | FIRST EPSS | cron 04:15 | — |
+| `digest` | daily notification digest | cron 08:00 | — |
+| `archive-consolidate` | Tier C cold bundles | cron 02:30 | — |
+
+All jobs run with `max_instances=1` and `coalesce=True`: a missed run (pod restart) executes once on wake-up and the backlog is merged, never piled up.
 
 Scheduler placement: the default keeps the scheduler in the always-on pod (single writer on SQLite). An alternative Kubernetes-idiomatic mode runs ingestion as a CronJob (python -m cti run, one pass per invocation); it requires the RWO volume to be attached to a single pod at a time and is acceptable because ingestion cadence (minutes) does not collide with the pod's webhook writes if run outside the always-on pod's process. The final choice is an M0 decision recorded in the PRD open questions; the single-pod design is the reference.
 

@@ -1,7 +1,8 @@
 """GitHub Advisory Database (GHSA) connector (FR-1 extension).
 
-Polls the GitHub Advisory Database REST search endpoint for recent advisories.
-Extracts CVE aliases from each GHSA entry for correlation with the canonical model.
+Polls the GitHub Advisory Database REST list endpoint (GET /advisories) for
+recent advisories. Extracts CVE identifiers from each GHSA entry for
+correlation with the canonical model.
 
 Conditional requests: stable URL, ETag validators stored in http_state.
 """
@@ -15,7 +16,7 @@ from .base import Connector, RawRecord
 
 logger = logging.getLogger(__name__)
 
-GHSA_SEARCH_URL = "https://api.github.com/search/advisories"
+GHSA_LIST_URL = "https://api.github.com/advisories"
 
 DEFAULT_LOOKBACK_HOURS = 48
 
@@ -40,19 +41,36 @@ class GhsaConnector(Connector):
         return headers
 
     def fetch(self, cves: list[str] | None = None) -> list[RawRecord] | None:
-        """Fetch recent GHSA advisories updated in the lookback window."""
+        """Fetch recent GHSA advisories updated in the lookback window.
+
+        GET /advisories returns a bare JSON array (not a search-style
+        {"items": [...]} envelope) and has no /search/advisories route.
+        Focused mode (cves given) queries one advisory per CVE id.
+        """
+        if cves:
+            records: list[RawRecord] = []
+            for cve_id in cves[:20]:
+                response = self._client.get(
+                    GHSA_LIST_URL,
+                    params={"cve_id": cve_id, "per_page": 100},
+                    headers=self._headers(),
+                    timeout=60,
+                )
+                if response.status_code == 304:
+                    continue
+                response.raise_for_status()
+                records.extend(self._parse(response.json()))
+            return records
+
         since = (datetime.now(UTC) - self._lookback).isoformat().replace("+00:00", "Z")
         params = {
             "per_page": 100,
             "sort": "updated",
-            "order": "desc",
+            "direction": "desc",
             "updated": f">={since}",
         }
-        if cves:
-            params["cve"] = ",".join(cves[:20])
-
         response = self._client.get(
-            GHSA_SEARCH_URL,
+            GHSA_LIST_URL,
             params=params,
             headers={**self._headers(), **self._conditional_headers()},
             timeout=60,
@@ -61,12 +79,12 @@ class GhsaConnector(Connector):
             return None
         response.raise_for_status()
         self._store_validators(response)
+        return self._parse(response.json())
 
-        items = response.json().get("items", [])
+    def _parse(self, items: list) -> list[RawRecord]:
         records: list[RawRecord] = []
         for item in items:
             ghsa_id = item.get("ghsa_id")
-            if not ghsa_id:
-                continue
-            records.append(RawRecord(source="ghsa", external_id=ghsa_id, payload=item))
+            if ghsa_id:
+                records.append(RawRecord(source="ghsa", external_id=ghsa_id, payload=item))
         return records

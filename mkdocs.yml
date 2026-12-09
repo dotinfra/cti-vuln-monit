@@ -1,5 +1,5 @@
 site_name: cti-vuln-monit
-site_description: Self-hosted cyber threat intelligence and vulnerability monitoring (CVE / KEV / EPSS / OSV / CERT-FR)
+site_description: Self-hosted cyber threat intelligence and vulnerability monitoring (CVE / KEV / EPSS / OSV / CERT-FR / GHSA / CVE.org)
 site_url: https://dotinfra.github.io/cti-vuln-monit/
 repo_url: https://github.com/dotinfra/cti-vuln-monit
 docs_dir: docs
