@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from cti.connectors.ghsa import GhsaConnector
 
 
@@ -22,8 +20,18 @@ def test_ghsa_fetch_returns_records():
     client = MagicMock()
     client.get.return_value = _mock_response({
         "items": [
-            {"ghsa_id": "GHSA-xxxx-yyyy-zzzz", "aliases": ["CVE-2026-124275"], "summary": "RCE", "severity": "high"},
-            {"ghsa_id": "GHSA-aaaa-bbbb-cccc", "aliases": ["CVE-2026-126533"], "summary": "Token leak", "severity": "critical"},
+            {
+                "ghsa_id": "GHSA-xxxx-yyyy-zzzz",
+                "aliases": ["CVE-2026-124275"],
+                "summary": "RCE",
+                "severity": "high",
+            },
+            {
+                "ghsa_id": "GHSA-aaaa-bbbb-cccc",
+                "aliases": ["CVE-2026-126533"],
+                "summary": "Token leak",
+                "severity": "critical",
+            },
         ]
     })
     conn = GhsaConnector(client)

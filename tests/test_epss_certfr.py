@@ -348,7 +348,14 @@ def test_scheduler_jobs_handle_missed_runs():
     settings = Settings(scheduler_enabled=False, sqlite_path="/tmp/sched-test.db")
     scheduler = build_scheduler(settings)
     jobs = {job.id: job for job in scheduler.get_jobs()}
-    assert set(jobs) == {"certfr", "nvd-kev", "osv", "epss", "digest", "archive-consolidate"}
+    assert set(jobs) == {
+        "certfr",
+        "nvd-kev-ghsa-cveorg",
+        "osv",
+        "epss",
+        "digest",
+        "archive-consolidate",
+    }
     for job in jobs.values():
         assert job.max_instances == 1
         assert job.coalesce is True

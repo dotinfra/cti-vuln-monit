@@ -221,6 +221,24 @@ def _certfr(session: Session, record) -> list[Vulnerability]:
     return out
 
 
+def _ghsa_cvss(payload: dict) -> tuple[float, str]:
+    """Best-effort CVSS from a GHSA payload: explicit cvss_severities first,
+    then the deprecated numeric cvss field, then a severity-name fallback."""
+    severities = payload.get("cvss_severities")
+    if isinstance(severities, dict):
+        scored = [
+            (float(entry["score"]), str(entry.get("vector_string", "")))
+            for entry in severities.values()
+            if isinstance(entry, dict) and entry.get("score") is not None
+        ]
+        if scored:
+            return max(scored)
+    legacy = payload.get("cvss")
+    if isinstance(legacy, (int, float)):
+        return float(legacy), ""
+    severity = (payload.get("severity") or "").lower()
+    cvss_map = {"critical": 9.5, "high": 8.0, "medium": 5.5, "low": 3.0}
+    return cvss_map.get(severity, 0.0), ""
 
 
 def _ghsa(session: Session, record) -> list[Vulnerability]:
@@ -228,6 +246,7 @@ def _ghsa(session: Session, record) -> list[Vulnerability]:
     payload = record.payload
     cve_ids = [a.upper() for a in payload.get("aliases", []) if a.upper().startswith("CVE-")]
     ghsa_id = payload.get("ghsa_id", record.external_id)
+    score, vector = _ghsa_cvss(payload)
     out = []
     for cve_id in cve_ids:
         vuln = get_or_create_vulnerability(session, cve_id)
@@ -236,20 +255,14 @@ def _ghsa(session: Session, record) -> list[Vulnerability]:
             vuln.title = payload["summary"][:200]
         if payload.get("details") and not vuln.description:
             vuln.description = payload["details"]
-        # CVSS from GHSA severity
-        severity = (payload.get("severity") or "").lower()
-        cvss_map = {"critical": 9.5, "high": 8.0, "medium": 5.5, "low": 3.0}
-        if severity in cvss_map:
-            _merge_cvss(vuln, cvss_map[severity], "")
+        if score:
+            _merge_cvss(vuln, score, vector)
         if is_http_exploitable(text):
             vuln.http_exploitable = True
         tags = dict(vuln.tags or {})
         tags["ghsa_id"] = ghsa_id
         vuln.tags = tags
         out.append(vuln)
-    if not cve_ids:
-        # GHSA without CVE alias: store as a source-only record for future matching
-        pass
     return out
 
 

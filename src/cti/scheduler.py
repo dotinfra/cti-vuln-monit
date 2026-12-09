@@ -19,8 +19,8 @@ from .analyzer import Analyzer
 from .config import Settings, get_settings
 from .connectors.certfr import CertFrConnector
 from .connectors.cveorg import CveOrgConnector
-from .connectors.ghsa import GhsaConnector
 from .connectors.epss import EpssConnector
+from .connectors.ghsa import GhsaConnector
 from .connectors.kev import KevConnector
 from .connectors.kev import sync_check as kev_sync_check
 from .connectors.nvd import NvdConnector
@@ -277,8 +277,8 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
             "kev": KevConnector(client),
             "osv": OsvConnector(client),
             "certfr": CertFrConnector(client),
-            "ghsa": GhsaConnector(client),
-            "cveorg": CveOrgConnector(client),
+            "ghsa": GhsaConnector(client, token=settings.github_token),
+            "cveorg": CveOrgConnector(client, token=settings.github_token),
             "epss": EpssConnector(client),
         }
         # Restore the persisted HTTP validators (ETag / Last-Modified) so the

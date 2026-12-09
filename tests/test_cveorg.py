@@ -16,16 +16,17 @@ def _mock_response(json_data, status_code=200, headers=None):
     return resp
 
 
-def test_cveorg_fetch_commits():
+def test_cveorg_fetch_recent_commits():
     client = MagicMock()
-    # First call: commits list
-    client.get.return_value = _mock_response([
-        {"files": [{"filename": "cves/2026/1xxx/CVE-2026-124275.json"}]}
-    ])
-    # Second call: CVE detail
     client.get.side_effect = [
-        _mock_response([{"files": [{"filename": "cves/2026/1xxx/CVE-2026-124275.json"}]}]),
-        _mock_response({"cve": {"id": "CVE-2026-124275", "descriptions": [{"lang": "en", "value": "RCE in kube-apiserver"}]}}),
+        _mock_response([{"sha": "abc123"}]),
+        _mock_response({"files": [{"filename": "cves/2026/1xxx/CVE-2026-124275.json"}]}),
+        _mock_response({
+            "cve": {
+                "id": "CVE-2026-124275",
+                "descriptions": [{"lang": "en", "value": "RCE in kube-apiserver"}],
+            }
+        }),
     ]
     conn = CveOrgConnector(client)
     records = conn.fetch()

@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # NVD API 2.0 (FR-1): raises the rate limit from 5 to 50 requests/hour
     nvd_api_key: str | None = None
 
+    # GitHub API (GHSA search, cvelistV5 commits): raises the rate limit from
+    # 60 requests/hour anonymous to 5000 with a token
+    github_token: str | None = None
+
     # Webhooks (FR-9)
     webhook_secret: str = "change-me"
     webhook_secret_previous: str | None = None
@@ -104,8 +108,6 @@ class Settings(BaseSettings):
     poll_nvd_minutes: int = 30
     poll_kev_minutes: int = 30
     poll_osv_minutes: int = 120
-    poll_ghsa_minutes: int = 30
-    poll_cveorg_minutes: int = 30
 
     # Version reporting (GET /v1/version, MCP get_version): the Helm chart injects
     # CTI_IMAGE_TAG (= .Chart.AppVersion, the pushed image tag) and CTI_CHART_VERSION
