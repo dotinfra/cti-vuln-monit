@@ -137,7 +137,7 @@ Changelog: 0.4 — SMS provider fixed: the Free Mobile "Notifications par SMS" A
 Changelog: 0.3 — Mistral access through the operator's Pro subscription; hosting moved to the existing Scaleway Kapsule cluster (PAR-2); snapshot policy fixed at one snapshot per day; cost model now storage-only.
 Changelog: 0.2 — adds Mistral AI analysis service (FR-11), data tier policy (FR-12), Scaleway hosting and cost requirements; webhook latency tightened to 5 s, other latency targets relaxed.</p>
 <h2 id="1-overview">1. Overview</h2>
-<p>cti-vuln-monit is a self-hosted cyber threat intelligence and vulnerability monitoring application. It continuously aggregates public vulnerability sources (NVD, CISA KEV, FIRST EPSS, OSV.dev, CERT-FR), normalizes them into a single CVE-centric model, correlates them with a declarative technology inventory, and delivers prioritized notifications: email for routine alerts, SMS for emergencies. An AI analysis service (Mistral API, under the operator's Pro subscription) enriches findings with relevance checks, exploitability assessment, and plain-language summaries. Results are exposed through a REST API and an MCP server so that humans and AI assistants can answer the question "is my stack affected?" in near real time, and the system accepts incoming webhooks from third-party tools. The application runs as a single always-on pod on the operator's existing Scaleway Kapsule cluster (PAR-2), adding storage-only marginal cost.</p>
+<p>cti-vuln-monit is a self-hosted cyber threat intelligence and vulnerability monitoring application. It continuously aggregates public vulnerability sources (NVD, CISA KEV, FIRST EPSS, OSV.dev, CERT-FR, GitHub Advisory Database, CVE.org), normalizes them into a single CVE-centric model, correlates them with a declarative technology inventory, and delivers prioritized notifications: email for routine alerts, SMS for emergencies. An AI analysis service (Mistral API, under the operator's Pro subscription) enriches findings with relevance checks, exploitability assessment, and plain-language summaries. Results are exposed through a REST API and an MCP server so that humans and AI assistants can answer the question "is my stack affected?" in near real time, and the system accepts incoming webhooks from third-party tools. The application runs as a single always-on pod on the operator's existing Scaleway Kapsule cluster (PAR-2), adding storage-only marginal cost.</p>
 <h2 id="2-problem-statement">2. Problem statement</h2>
 <ul>
 <li>Volume: tens of thousands of CVEs are published per year (18,352 in 2020, growing since). Manual watch does not scale.</li>
@@ -150,7 +150,7 @@ Changelog: 0.2 — adds Mistral AI analysis service (FR-11), data tier policy (F
 <h2 id="3-goals-and-non-goals">3. Goals and non-goals</h2>
 <p>Goals (v1):</p>
 <ol>
-<li>Aggregate five authoritative public sources within 30 minutes of publication.</li>
+<li>Aggregate seven authoritative public sources within 30 minutes of publication.</li>
 <li>Correlate advisories with a declarative inventory using a transparent, auditable priority model (P0–P3).</li>
 <li>Route P0 emergencies by SMS and P1/P2 findings by email, with deduplication and escalation.</li>
 <li>Enrich findings with AI analysis (Mistral, Pro subscription): relevance verification, HTTP-exploitability assessment, concise summaries.</li>
