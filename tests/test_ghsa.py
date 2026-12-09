@@ -18,22 +18,21 @@ def _mock_response(json_data, status_code=200, headers=None):
 
 def test_ghsa_fetch_returns_records():
     client = MagicMock()
-    client.get.return_value = _mock_response({
-        "items": [
-            {
-                "ghsa_id": "GHSA-xxxx-yyyy-zzzz",
-                "aliases": ["CVE-2026-124275"],
-                "summary": "RCE",
-                "severity": "high",
-            },
-            {
-                "ghsa_id": "GHSA-aaaa-bbbb-cccc",
-                "aliases": ["CVE-2026-126533"],
-                "summary": "Token leak",
-                "severity": "critical",
-            },
-        ]
-    })
+    # GET /advisories returns a bare JSON array (no {"items": ...} envelope)
+    client.get.return_value = _mock_response([
+        {
+            "ghsa_id": "GHSA-xxxx-yyyy-zzzz",
+            "identifiers": [{"type": "CVE", "value": "CVE-2026-124275"}],
+            "summary": "RCE",
+            "severity": "high",
+        },
+        {
+            "ghsa_id": "GHSA-aaaa-bbbb-cccc",
+            "cve_id": "CVE-2026-126533",
+            "summary": "Token leak",
+            "severity": "critical",
+        },
+    ])
     conn = GhsaConnector(client)
     records = conn.fetch()
     assert len(records) == 2
@@ -43,15 +42,15 @@ def test_ghsa_fetch_returns_records():
 
 def test_ghsa_fetch_304_returns_none():
     client = MagicMock()
-    client.get.return_value = _mock_response({}, status_code=304)
+    client.get.return_value = _mock_response([], status_code=304)
     conn = GhsaConnector(client)
     assert conn.fetch() is None
 
 
 def test_ghsa_fetch_with_cve_filter():
     client = MagicMock()
-    client.get.return_value = _mock_response({"items": []})
+    client.get.return_value = _mock_response([])
     conn = GhsaConnector(client)
     conn.fetch(cves=["CVE-2026-124275"])
     call_params = client.get.call_args.kwargs.get("params", {})
-    assert "cve" in call_params
+    assert call_params.get("cve_id") == "CVE-2026-124275"
