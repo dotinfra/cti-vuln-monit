@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.1.2
+
+no more skipped events between polls (PR #6, regression for CVE-2026-124275): the cveorg connector persists a cursor (last processed cvelistV5 commit SHA) in `connector_state` and pages the commits list (100/page) until the cursor, so no commit is ever skipped whatever the volume; the cursor only advances over processed commits, so a cycle truncated by the rate-limit caps resumes on the next run and a failed commit detail is retried. The GHSA connector pages the whole `updated >= 48h` window of `GET /advisories` (sorted by updated desc) instead of the first page only, deduplicating by `ghsa_id` across pages. `Connector` gains an optional `cursor` attribute, restored/persisted by the scheduler next to the HTTP validators. New tests: cursor advance/skip/pagination/cap/retry, end-to-end cursor persistence across two pipeline runs, upsert idempotence.
+
+
 ### 1.1.1
 
 fixes around the 1.1.0 sources: the GHSA connector now calls `GET /advisories` (the `/search/advisories` route does not exist and returned 404 in prod; response is a bare array, focused lookups use `cve_id`), the release workflow `manifest` job gains `artifact-metadata: write` so the SBOM attestation is actually attached to the published image, the per-source scheduler cadences are documented in section 8, and the changelog/source lists are kept in sync (enforced by `tests/test_release_rules.py` + `AGENTS.md`). Dead settings `poll_kev_minutes` removed.
