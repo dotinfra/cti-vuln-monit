@@ -52,6 +52,10 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#111">1.1.1</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#110">1.1.0</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#105">1.0.5</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#104">1.0.4</a>
@@ -196,6 +200,10 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="111">1.1.1</h3>
+<p>fixes around the 1.1.0 sources: the GHSA connector now calls <code>GET /advisories</code> (the <code>/search/advisories</code> route does not exist and returned 404 in prod; response is a bare array, focused lookups use <code>cve_id</code>), the release workflow <code>manifest</code> job gains <code>artifact-metadata: write</code> so the SBOM attestation is actually attached to the published image, the per-source scheduler cadences are documented in section 8, and the changelog/source lists are kept in sync (enforced by <code>tests/test_release_rules.py</code> + <code>AGENTS.md</code>). Dead settings <code>poll_kev_minutes</code> removed.</p>
+<h3 id="110">1.1.0</h3>
+<p>new ingestion sources (PR #4): GitHub Advisory Database (GHSA, <code>api.github.com/search/advisories</code>) and CVE.org CVE List v5 (recent <code>cvelistV5</code> commits, resolved per-commit through the GitHub single-commit API, CNA records fetched from <code>cveawg.mitre.org</code>), polled every 30 min alongside NVD/KEV. Closes the detection gap for CNA advisories published outside NVD/OSV (e.g. CVE-2026-124275, kube-apiserver RCE). Optional <code>CTI_GITHUB_TOKEN</code> (any read-only token) raises the GitHub rate limit from 60 to 5000 requests/hour. New connectors <code>src/cti/connectors/ghsa.py</code> / <code>cveorg.py</code>, normalization handlers in <code>pipeline/normalize.py</code>, new <code>ghsa</code>/<code>cveorg</code> metric label values, egress allowlist entries <code>api.github.com</code> + <code>cveawg.mitre.org</code>.</p>
 <h3 id="105">1.0.5</h3>
 <p>security fix (CodeQL information exposure through exceptions): raw <code>str(exc)</code> is never returned to API/MCP clients anymore. <code>POST /v1/admin/snapshot</code> answers a static 502 (full exception in server logs only), the MCP bootstrap reports the ImportError type name only, and notification errors (dispatch + smoke test, stored in <code>Notification.error</code> and served by <code>GET /v1/alerts/{id}</code>) are sanitized to <code>&lt;ExceptionType&gt; (HTTP &lt;status&gt;)</code> via a new <code>_public_error()</code> helper — <code>SmsError</code> now carries <code>status_code</code>. Provider exceptions can embed the request URL (e.g. the SMS API key in the query string); the detailed operator message stays in the logs. Tests assert the sanitized format and that raw messages no longer leak.</p>
 <h3 id="104">1.0.4</h3>
@@ -307,7 +315,7 @@ on a running instance. The version is configured in exactly two files:
 <tr>
 <td>Connectors</td>
 <td>httpx, feedparser</td>
-<td>Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS; return raw source records</td>
+<td>Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records; return raw source records</td>
 </tr>
 <tr>
 <td>Normalizer</td>
@@ -495,6 +503,56 @@ excluded from exposure views and the digest by default.</p>
 <li>Priority engine classifies each match; dispatcher routes notifications per FR-6 of the PRD (P0/P1: immediate send first, then one enriched re-send per channel once the AI analysis lands).</li>
 </ol>
 <p>Webhook fast-ack path (the only 5-second budget): verify HMAC, persist webhook_events (raw payload to Object Storage, row to SQLite), respond HTTP 202 — all synchronously, in well under a second at this scale; correlation and AI analysis happen asynchronously in a background task. The ack_ms field records the measured acknowledgment time.</p>
+<p>Scheduler jobs and cadences (APScheduler, <code>build_scheduler</code> in <code>src/cti/scheduler.py</code>; all cron times UTC):</p>
+<table>
+<thead>
+<tr>
+<th>Job id</th>
+<th>Sources / task</th>
+<th>Trigger</th>
+<th>Setting</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>certfr</code></td>
+<td>CERT-FR</td>
+<td>every <code>CTI_POLL_CERTFR_MINUTES</code> (default 15 min)</td>
+<td><code>poll_certfr_minutes</code></td>
+</tr>
+<tr>
+<td><code>nvd-kev-ghsa-cveorg</code></td>
+<td>NVD, CISA KEV, GHSA, CVE.org</td>
+<td>every <code>CTI_POLL_NVD_MINUTES</code> (default 30 min)</td>
+<td><code>poll_nvd_minutes</code></td>
+</tr>
+<tr>
+<td><code>osv</code></td>
+<td>OSV.dev</td>
+<td>every <code>CTI_POLL_OSV_MINUTES</code> (default 120 min)</td>
+<td><code>poll_osv_minutes</code></td>
+</tr>
+<tr>
+<td><code>epss</code></td>
+<td>FIRST EPSS</td>
+<td>cron 04:15</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>digest</code></td>
+<td>daily notification digest</td>
+<td>cron 08:00</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>archive-consolidate</code></td>
+<td>Tier C cold bundles</td>
+<td>cron 02:30</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>All jobs run with <code>max_instances=1</code> and <code>coalesce=True</code>: a missed run (pod restart) executes once on wake-up and the backlog is merged, never piled up.</p>
 <p>Scheduler placement: the default keeps the scheduler in the always-on pod (single writer on SQLite). An alternative Kubernetes-idiomatic mode runs ingestion as a CronJob (python -m cti run, one pass per invocation); it requires the RWO volume to be attached to a single pod at a time and is acceptable because ingestion cadence (minutes) does not collide with the pod's webhook writes if run outside the always-on pod's process. The final choice is an M0 decision recorded in the PRD open questions; the single-pod design is the reference.</p>
 <p>Write-lock discipline (0.24.1): even in the single-pod design, several writers share the SQLite file in one process (scheduler jobs, webhook background tasks, API/MCP handlers). Two layers prevent <code>database is locked</code> failures: (1) <code>db.write_lock</code>, a <code>threading.Lock</code> held around every long write section (<code>run_pipeline_once</code>, <code>reload_inventory</code>, <code>run_digest_once</code>, <code>process_webhook_event</code>), serializing in-pod writers — readers are never blocked (WAL); (2) <code>busy_timeout=30 s</code> on every connection (<code>get_engine</code>), so any remaining writer (in-pod short writes like the webhook ack path, or external ones like <code>kubectl exec cti rematch</code>) waits for the write lock up to 30 s instead of failing.</p>
 <h2 id="9-api-and-mcp-surface">9. API and MCP surface</h2>
