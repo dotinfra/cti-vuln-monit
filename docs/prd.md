@@ -18,7 +18,7 @@ Changelog: 0.2 — adds Mistral AI analysis service (FR-11), data tier policy (F
 
 ## 1. Overview
 
-cti-vuln-monit is a self-hosted cyber threat intelligence and vulnerability monitoring application. It continuously aggregates public vulnerability sources (NVD, CISA KEV, FIRST EPSS, OSV.dev, CERT-FR), normalizes them into a single CVE-centric model, correlates them with a declarative technology inventory, and delivers prioritized notifications: email for routine alerts, SMS for emergencies. An AI analysis service (Mistral API, under the operator's Pro subscription) enriches findings with relevance checks, exploitability assessment, and plain-language summaries. Results are exposed through a REST API and an MCP server so that humans and AI assistants can answer the question "is my stack affected?" in near real time, and the system accepts incoming webhooks from third-party tools. The application runs as a single always-on pod on the operator's existing Scaleway Kapsule cluster (PAR-2), adding storage-only marginal cost.
+cti-vuln-monit is a self-hosted cyber threat intelligence and vulnerability monitoring application. It continuously aggregates public vulnerability sources (NVD, CISA KEV, FIRST EPSS, OSV.dev, CERT-FR, GitHub Advisory Database, CVE.org), normalizes them into a single CVE-centric model, correlates them with a declarative technology inventory, and delivers prioritized notifications: email for routine alerts, SMS for emergencies. An AI analysis service (Mistral API, under the operator's Pro subscription) enriches findings with relevance checks, exploitability assessment, and plain-language summaries. Results are exposed through a REST API and an MCP server so that humans and AI assistants can answer the question "is my stack affected?" in near real time, and the system accepts incoming webhooks from third-party tools. The application runs as a single always-on pod on the operator's existing Scaleway Kapsule cluster (PAR-2), adding storage-only marginal cost.
 
 ## 2. Problem statement
 
@@ -34,7 +34,7 @@ Reference scenario: PHP2Shell (CVE-2026-109618 / CVE-2026-109619, October 21, 20
 
 Goals (v1):
 
-1. Aggregate five authoritative public sources within 30 minutes of publication.
+1. Aggregate seven authoritative public sources within 30 minutes of publication.
 2. Correlate advisories with a declarative inventory using a transparent, auditable priority model (P0–P3).
 3. Route P0 emergencies by SMS and P1/P2 findings by email, with deduplication and escalation.
 4. Enrich findings with AI analysis (Mistral, Pro subscription): relevance verification, HTTP-exploitability assessment, concise summaries.

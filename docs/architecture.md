@@ -38,7 +38,7 @@ SQLite write-lock hardening (prod incident: MCP `reload_inventory` failed with `
 
 ### 0.24
 
-second external secret for API keys + notification smoke test: the Helm chart accepts `externalApiKeysSecretName` (a second `envFrom` secretRef after `externalSecretName`; prod uses `cti-external-api-keys` holding `CTI_MISTRAL_API_KEY` / `CTI_NVD_API_KEY`), and the chart-managed secret no longer emits those two keys when empty. New admin smoke test: `POST /v1/admin/test-notifications` and MCP tool `test_notifications()` send one test SMS and one test email through the configured channels and return per-channel results (a failing channel never blocks the other); metrics `cti_test_notifications_total{channel,status}` and `cti_admin_actions_total{action="test_notifications"}` (shown in the dashboard's admin panel).
+second external secret for API keys + notification smoke test: the Helm chart accepts `externalApiKeysSecretName` (a second `envFrom` secretRef after `externalSecretName`; prod uses `cti-external-api-keys` holding `CTI_MISTRAL_API_KEY` / `CTI_NVD_API_KEY` / optional `CTI_GITHUB_TOKEN`), and the chart-managed secret no longer emits those two keys when empty. New admin smoke test: `POST /v1/admin/test-notifications` and MCP tool `test_notifications()` send one test SMS and one test email through the configured channels and return per-channel results (a failing channel never blocks the other); metrics `cti_test_notifications_total{channel,status}` and `cti_admin_actions_total{action="test_notifications"}` (shown in the dashboard's admin panel).
 
 
 ### 0.23

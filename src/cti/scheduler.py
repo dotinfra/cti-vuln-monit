@@ -18,7 +18,9 @@ from sqlalchemy import or_, select
 from .analyzer import Analyzer
 from .config import Settings, get_settings
 from .connectors.certfr import CertFrConnector
+from .connectors.cveorg import CveOrgConnector
 from .connectors.epss import EpssConnector
+from .connectors.ghsa import GhsaConnector
 from .connectors.kev import KevConnector
 from .connectors.kev import sync_check as kev_sync_check
 from .connectors.nvd import NvdConnector
@@ -275,6 +277,8 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
             "kev": KevConnector(client),
             "osv": OsvConnector(client),
             "certfr": CertFrConnector(client),
+            "ghsa": GhsaConnector(client, token=settings.github_token),
+            "cveorg": CveOrgConnector(client, token=settings.github_token),
             "epss": EpssConnector(client),
         }
         # Restore the persisted HTTP validators (ETag / Last-Modified) so the
@@ -282,7 +286,7 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
         for name, connector in connectors.items():
             connector.http_state = _get_json_state(session, http_state_key(name))
         seen: dict[str, Vulnerability] = {}
-        for name in ("nvd", "kev", "osv", "certfr"):
+        for name in ("nvd", "kev", "osv", "certfr", "ghsa", "cveorg"):
             if name not in wanted:
                 continue
             fetch_started = time.perf_counter()
@@ -423,9 +427,9 @@ def build_scheduler(settings: Settings | None = None):
         coalesce=True,
     )
     scheduler.add_job(
-        lambda: run_pipeline_once(settings, sources=["nvd", "kev"]),
+        lambda: run_pipeline_once(settings, sources=["nvd", "kev", "ghsa", "cveorg"]),
         IntervalTrigger(minutes=settings.poll_nvd_minutes),
-        id="nvd-kev",
+        id="nvd-kev-ghsa-cveorg",
         max_instances=1,
         coalesce=True,
     )

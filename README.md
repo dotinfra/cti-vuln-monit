@@ -1,6 +1,6 @@
 # cti-vuln-monit
 
-Self-hosted cyber threat intelligence and vulnerability monitoring. Aggregates public vulnerability sources (NVD, CISA KEV, FIRST EPSS, OSV.dev, CERT-FR), correlates them with a declarative technology inventory, and delivers prioritized notifications — SMS for P0 emergencies, email for P1/P2 findings. An AI analyzer (Mistral, Pro subscription) enriches findings with relevance checks and summaries. Results are exposed via REST API and MCP, and incoming webhooks are accepted with a 5-second acknowledgment budget.
+Self-hosted cyber threat intelligence and vulnerability monitoring. Aggregates public vulnerability sources (NVD, CISA KEV, FIRST EPSS, OSV.dev, CERT-FR, GitHub Advisory Database, CVE.org), correlates them with a declarative technology inventory, and delivers prioritized notifications — SMS for P0 emergencies, email for P1/P2 findings. An AI analyzer (Mistral, Pro subscription) enriches findings with relevance checks and summaries. Results are exposed via REST API and MCP, and incoming webhooks are accepted with a 5-second acknowledgment budget.
 
 Documentation: [dotinfra.github.io/cti-vuln-monit](https://dotinfra.github.io/cti-vuln-monit) —
 published on GitHub Pages from the same `gh-pages` branch that serves the Helm chart repository.
@@ -26,6 +26,8 @@ python -m cti serve          # API + scheduler, listens on :8080
 All settings come from environment variables with the CTI_ prefix (see src/cti/config.py). Secrets (API token, webhook HMAC secret, Mistral key, S3 credentials, SMTP/SMS credentials) are provided via Kubernetes Secrets in production. Secret rotation, including the dual-secret webhook HMAC overlap window (`CTI_WEBHOOK_SECRET_PREVIOUS`), is documented in [docs/architecture.md](docs/architecture.md) section 12.1.
 
 Optional: an NVD API key raises the NVD API 2.0 rate limit (anonymous ~5 req/30 s, with key 50 req/30 s). Request a free key at https://nvd.nist.gov/developers/request-an-api-key, then set `CTI_NVD_API_KEY` (Helm: `secrets.nvdApiKey`). Without it the connector works anonymously with backoff on 429.
+
+Optional: a GitHub token raises the GitHub API rate limit used by the GHSA and CVE.org connectors (60 requests/hour anonymous, 5000/hour with a token; one pipeline cycle uses at most ~31 GitHub requests: 1 advisory search + up to 30 commit lookups). Create a classic PAT with the read-only `public_repo` scope (or a fine-grained PAT with "Contents: Read-only" on the `CVEProject/cvelistV5` repo), then add `CTI_GITHUB_TOKEN` to the `cti-external-api-keys` Kubernetes secret. Without it the connectors still work, but the hourly anonymous quota can be exhausted.
 
 SMS for P0 alerts uses the Free Mobile "Notifications par SMS" API by default: activate the option in the subscriber account, then set CTI_SMS_USER (account login) and CTI_SMS_PASSWORD (API key). A generic HTTP gateway remains available with CTI_SMS_PROVIDER=generic.
 
@@ -88,6 +90,8 @@ the repository settings).
   `externalApiKeysSecretName`), which must contain exactly:
   - `CTI_MISTRAL_API_KEY` — Mistral AI API key (analyzer)
   - `CTI_NVD_API_KEY` — optional NVD API 2.0 key (raises the rate limit)
+  - `CTI_GITHUB_TOKEN` — optional GitHub PAT (read-only) for GHSA / CVE.org ingestion
+  - `CTI_GITHUB_TOKEN` — optional GitHub PAT, read-only (`public_repo`), for the GHSA / CVE.org connectors
 
 ```bash
 helm upgrade --install cti-vuln-monit deploy/helm/cti-vuln-monit \

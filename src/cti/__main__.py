@@ -27,7 +27,11 @@ def main() -> None:
 
     sub.add_parser("serve", help="run the HTTP API with uvicorn")
     run_parser = sub.add_parser("run", help="run the ingestion pipeline once")
-    run_parser.add_argument("--sources", nargs="*", choices=["nvd", "kev", "osv", "certfr", "epss"])
+    run_parser.add_argument(
+        "--sources",
+        nargs="*",
+        choices=["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg"],
+    )
     sub.add_parser("snapshot", help="snapshot SQLite to Object Storage")
     sub.add_parser("digest", help="send the pending daily digest")
     rebuild_parser = sub.add_parser(

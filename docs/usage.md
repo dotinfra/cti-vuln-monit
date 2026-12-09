@@ -29,22 +29,32 @@ The app is served at `https://<ingress-host>` (TLS termination depends on your
 setup). Only the secrets that are not in an external secret are passed with
 `--set-string`; every other credential comes from the provisioned
 `cti-credentials` secret (`externalSecretName` in the values file), and the
-third-party API keys (`CTI_MISTRAL_API_KEY`, `CTI_NVD_API_KEY`) from the
-`cti-external-api-keys` secret (`externalApiKeysSecretName`).
+third-party API keys (`CTI_MISTRAL_API_KEY`, `CTI_NVD_API_KEY`, optional
+`CTI_GITHUB_TOKEN`) from the `cti-external-api-keys` secret
+(`externalApiKeysSecretName`).
 
 Egress is restricted by the chart (issue #13): a vanilla NetworkPolicy
 (`templates/networkpolicy.yaml`) allows only kube-dns plus HTTPS (443) and SMTP
 (587/2465) ports. Kapsule runs **Calico** (not Cilium), which cannot filter
 egress by DNS name, so the host allowlist is documented in
 `networkPolicy.hosts` in values.yaml: NVD, CISA KEV, FIRST EPSS, OSV.dev,
-CERT-FR, `api.mistral.ai`, `smsapi.free-mobile.fr`, `s3.fr-par.scw.cloud`,
-`smtp.tem.scaleway.com`.
+CERT-FR, `api.github.com`, `cveawg.mitre.org`, `api.mistral.ai`,
+`smsapi.free-mobile.fr`, `s3.fr-par.scw.cloud`, `smtp.tem.scaleway.com`.
 
 Optional NVD API key: request a free one at
 https://nvd.nist.gov/developers/request-an-api-key and pass it with
 `--set-string secrets.nvdApiKey=...` (env `CTI_NVD_API_KEY`). It raises the NVD
 API 2.0 rate limit from ~5 to 50 requests/30 s; without it the connector runs
 anonymously and backs off on 429.
+
+Optional GitHub token for the GHSA and CVE.org connectors: add the key
+`CTI_GITHUB_TOKEN` to the `cti-external-api-keys` secret. Any read-only token
+works: a classic PAT with the `public_repo` scope, or a fine-grained PAT with
+"Contents: Read-only" on the `CVEProject/cvelistV5` repository. It raises the
+GitHub API rate limit from 60 to 5000 requests/hour (one pipeline cycle uses
+at most ~31 GitHub requests: 1 advisory search + up to 30 commit lookups; CVE
+records themselves are fetched from `cveawg.mitre.org`, outside the GitHub
+quota). Without it the connectors run anonymously.
 
 Retrieve the API token (REST + MCP bearer):
 
