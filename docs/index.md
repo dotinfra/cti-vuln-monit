@@ -1,7 +1,7 @@
 # cti-vuln-monit
 
 Self-hosted cyber threat intelligence and vulnerability monitoring. Aggregates
-public vulnerability sources (NVD, CISA KEV, FIRST EPSS, OSV.dev, CERT-FR),
+public vulnerability sources (NVD, CISA KEV, FIRST EPSS, OSV.dev, CERT-FR, GitHub Advisory Database, CVE.org),
 correlates them with a declarative technology inventory, and delivers
 prioritized notifications — SMS for P0 emergencies, email for P1/P2 findings.
 An AI analyzer (Mistral) enriches findings with relevance checks and summaries.

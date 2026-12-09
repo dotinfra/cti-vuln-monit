@@ -21,7 +21,7 @@ Ingress host: {{ .Values.ingress.host }}
 Credentials from external secret: {{ .Values.externalSecretName }} (provisioned outside Helm, e.g. by Terraform).
 {{- end }}
 {{- if .Values.externalApiKeysSecretName }}
-External API keys (CTI_MISTRAL_API_KEY, CTI_NVD_API_KEY) from secret: {{ .Values.externalApiKeysSecretName }}.
+External API keys (CTI_MISTRAL_API_KEY, CTI_NVD_API_KEY, optional CTI_GITHUB_TOKEN) from secret: {{ .Values.externalApiKeysSecretName }}.
 {{- end }}
 Daily snapshot CronJob: {{ .Values.snapshot.schedule }} (UTC), calls POST /v1/admin/snapshot.
 

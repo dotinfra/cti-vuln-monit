@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.1.0
+
+new ingestion sources (PR #4): GitHub Advisory Database (GHSA, `api.github.com/search/advisories`) and CVE.org CVE List v5 (recent `cvelistV5` commits, resolved per-commit through the GitHub single-commit API, CNA records fetched from `cveawg.mitre.org`), polled every 30 min alongside NVD/KEV. Closes the detection gap for CNA advisories published outside NVD/OSV (e.g. CVE-2026-124275, kube-apiserver RCE). Optional `CTI_GITHUB_TOKEN` (any read-only token) raises the GitHub rate limit from 60 to 5000 requests/hour. New connectors `src/cti/connectors/ghsa.py` / `cveorg.py`, normalization handlers in `pipeline/normalize.py`, new `ghsa`/`cveorg` metric label values, egress allowlist entries `api.github.com` + `cveawg.mitre.org`.
+
+
 ### 1.0.5
 
 security fix (CodeQL information exposure through exceptions): raw `str(exc)` is never returned to API/MCP clients anymore. `POST /v1/admin/snapshot` answers a static 502 (full exception in server logs only), the MCP bootstrap reports the ImportError type name only, and notification errors (dispatch + smoke test, stored in `Notification.error` and served by `GET /v1/alerts/{id}`) are sanitized to `<ExceptionType> (HTTP <status>)` via a new `_public_error()` helper — `SmsError` now carries `status_code`. Provider exceptions can embed the request URL (e.g. the SMS API key in the query string); the detailed operator message stays in the logs. Tests assert the sanitized format and that raw messages no longer leak.
@@ -203,7 +208,7 @@ flowchart LR
 | Component | Technology | Responsibility |
 |---|---|---|
 | Deployment (1 replica) | Python, Uvicorn + APScheduler in one pod | Hosts API, scheduler, and webhook receiver; single process avoids multi-writer SQLite |
-| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS; return raw source records |
+| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records; return raw source records |
 | Normalizer | Pure functions | Map source records to canonical model; dedup by CVE ID and GHSA alias; archive raw payloads to Object Storage |
 | Storage | SQLite (WAL mode) on a PVC (RWO), SQLAlchemy, Alembic | Canonical vulnerability model, inventory cache, matches, alerts, notifications, AI analyses |
 | Object Storage client | S3-compatible client (boto3 or scaleway SDK) | Raw record archive (JSONL), daily DB snapshots; bucket in the Paris region; Glacier lifecycle after 90 days |
