@@ -2,8 +2,19 @@ apiVersion: v1
 entries:
   cti-vuln-monit:
   - apiVersion: v2
+    appVersion: 1.1.1
+    created: "2026-12-09T18:09:29.365729678Z"
+    description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
+      / EPSS / OSV / CERT-FR)
+    digest: e464bc16f1d0863b5912c558267027ad0c815af5aa1246f8f76744e059254873
+    name: cti-vuln-monit
+    type: application
+    urls:
+    - https://dotinfra.github.io/cti-vuln-monit/cti-vuln-monit-1.1.1.tgz
+    version: 1.1.1
+  - apiVersion: v2
     appVersion: 1.1.0
-    created: "2026-12-09T17:26:02.286458893Z"
+    created: "2026-12-09T18:09:29.364689364Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: bc8a1e20a25127b8a14f67c62835c242159cf24582f64338623588df56fed864
@@ -14,7 +25,7 @@ entries:
     version: 1.1.0
   - apiVersion: v2
     appVersion: 1.0.5
-    created: "2026-12-09T17:26:02.285623274Z"
+    created: "2026-12-09T18:09:29.363198474Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: cf44e9aa709144d5cdcedb1528dd8424e55c95a316c55e739d866993e2d8bd67
@@ -25,7 +36,7 @@ entries:
     version: 1.0.5
   - apiVersion: v2
     appVersion: 1.0.4
-    created: "2026-12-09T17:26:02.28473635Z"
+    created: "2026-12-09T18:09:29.352207797Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 72b416e6966859d6be5036f255ee8cc03e6b6f292dc5fbd91f7a6635a90eb1b2
@@ -36,7 +47,7 @@ entries:
     version: 1.0.4
   - apiVersion: v2
     appVersion: 1.0.3
-    created: "2026-12-09T17:26:02.283852151Z"
+    created: "2026-12-09T18:09:29.349682353Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: ad49a1da8d9b30dabb8b95e3032d255fc729ec2c04bbdba099764e65dfccec77
@@ -47,7 +58,7 @@ entries:
     version: 1.0.3
   - apiVersion: v2
     appVersion: 1.0.2
-    created: "2026-12-09T17:26:02.28284911Z"
+    created: "2026-12-09T18:09:29.348397029Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 60fe96d3b152365060ac95c9746f2e0777570fdd76120c50705e65c854ce4f66
@@ -58,7 +69,7 @@ entries:
     version: 1.0.2
   - apiVersion: v2
     appVersion: 1.0.1
-    created: "2026-12-09T17:26:02.281232414Z"
+    created: "2026-12-09T18:09:29.346947807Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 846f111f37dfe1cbfa48151b36b42ae6b6216e1e314a65cf705b152234dcc673
@@ -69,7 +80,7 @@ entries:
     version: 1.0.1
   - apiVersion: v2
     appVersion: 1.0.0
-    created: "2026-12-09T17:26:02.279207247Z"
+    created: "2026-12-09T18:09:29.345390793Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: c1f33cb3963ab757da19b81189446862def38e7cc30dbd517881059fc32074fd
@@ -78,4 +89,4 @@ entries:
     urls:
     - https://dotinfra.github.io/cti-vuln-monit/cti-vuln-monit-1.0.0.tgz
     version: 1.0.0
-generated: "2026-12-09T17:26:02.277618503Z"
+generated: "2026-12-09T18:09:29.344421332Z"
