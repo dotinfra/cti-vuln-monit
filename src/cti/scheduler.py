@@ -76,6 +76,13 @@ def http_state_key(source: str) -> str:
     return f"{source}_http_state"
 
 
+def cursor_state_key(source: str) -> str:
+    """connector_state key holding a connector's stream cursor (id of the last
+    event processed), as JSON. Event-stream connectors (cveorg) resume where
+    the previous run stopped instead of skipping events between polls."""
+    return f"{source}_cursor"
+
+
 def _get_json_state(session, key: str) -> dict:
     state = session.get(ConnectorState, key)
     if not state or not state.value:
@@ -282,9 +289,14 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
             "epss": EpssConnector(client),
         }
         # Restore the persisted HTTP validators (ETag / Last-Modified) so the
-        # stable-URL connectors can send conditional requests (304 = skip).
+        # stable-URL connectors can send conditional requests (304 = skip),
+        # and the stream cursors so event-stream connectors resume where the
+        # previous run stopped.
         for name, connector in connectors.items():
             connector.http_state = _get_json_state(session, http_state_key(name))
+            cursor = _get_json_state(session, cursor_state_key(name)).get("cursor")
+            if cursor:
+                connector.cursor = cursor
         seen: dict[str, Vulnerability] = {}
         for name in ("nvd", "kev", "osv", "certfr", "ghsa", "cveorg"):
             if name not in wanted:
@@ -336,6 +348,10 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
                 _record_kev_sync_check(session)
             if connectors[name].http_state:
                 _set_json_state(session, http_state_key(name), connectors[name].http_state)
+            if connectors[name].cursor:
+                _set_json_state(
+                    session, cursor_state_key(name), {"cursor": connectors[name].cursor}
+                )
             session.commit()
         if "epss" in wanted:
             cve_ids = list(seen.keys())

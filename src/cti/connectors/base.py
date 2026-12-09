@@ -24,6 +24,11 @@ class Connector(ABC):
     If-None-Match / If-Modified-Since and returns None on HTTP 304: the
     payload is unchanged since the last successful fetch, so re-downloading
     it would be pure bandwidth waste.
+
+    Cursor: connectors whose upstream is a stream of events (not a snapshot)
+    keep in `cursor` the id of the last event processed. The caller persists
+    it in connector_state between runs so a poll never skips events,
+    whatever the volume accumulated between two runs.
     """
 
     name: str = "base"
@@ -31,6 +36,7 @@ class Connector(ABC):
     def __init__(self, client: httpx.Client, http_state: dict | None = None):
         self._client = client
         self.http_state: dict = http_state or {}
+        self.cursor: str | None = None
 
     def _conditional_headers(self) -> dict[str, str]:
         """If-None-Match / If-Modified-Since built from the stored validators."""

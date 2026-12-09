@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 from cti.connectors.ghsa import GhsaConnector
@@ -54,3 +55,59 @@ def test_ghsa_fetch_with_cve_filter():
     conn.fetch(cves=["CVE-2026-124275"])
     call_params = client.get.call_args.kwargs.get("params", {})
     assert call_params.get("cve_id") == "CVE-2026-124275"
+
+
+def _iso(dt: datetime) -> str:
+    return dt.isoformat().replace("+00:00", "Z")
+
+
+def test_ghsa_paginates_until_window_exhausted():
+    """Full pages are followed (page param) until an advisory older than the
+    lookback window is met: nothing updated inside the window is skipped."""
+    recent = _iso(datetime.now(UTC))
+    old = _iso(datetime.now(UTC) - timedelta(days=10))
+    page1 = [{"ghsa_id": f"GHSA-p1-{i:03d}", "updated_at": recent} for i in range(100)]
+    page2 = [{"ghsa_id": "GHSA-old-1", "updated_at": old}]
+    client = MagicMock()
+    client.get.side_effect = [_mock_response(page1), _mock_response(page2)]
+    conn = GhsaConnector(client)
+    records = conn.fetch()
+    assert len(records) == 100
+    assert client.get.call_count == 2
+    pages = [c.kwargs["params"]["page"] for c in client.get.call_args_list]
+    assert pages == [1, 2]
+
+
+def test_ghsa_dedups_across_pages():
+    """An advisory updated while paging can appear on two pages: dedup by ghsa_id."""
+    recent = _iso(datetime.now(UTC))
+    dup = {"ghsa_id": "GHSA-dup", "updated_at": recent}
+    page1 = [dup] + [{"ghsa_id": f"GHSA-x-{i:03d}", "updated_at": recent} for i in range(99)]
+    page2 = [dup, {"ghsa_id": "GHSA-new", "updated_at": recent}]  # partial page: stop
+    client = MagicMock()
+    client.get.side_effect = [_mock_response(page1), _mock_response(page2)]
+    conn = GhsaConnector(client)
+    records = conn.fetch()
+    ids = [r.external_id for r in records]
+    assert len(ids) == 101
+    assert len(set(ids)) == 101
+    assert "GHSA-dup" in ids and "GHSA-new" in ids
+
+
+def test_ghsa_stops_at_first_out_of_window_advisory():
+    """The list is sorted by updated desc: the first advisory older than the
+    window ends the fetch even mid-page."""
+    recent = _iso(datetime.now(UTC))
+    old = _iso(datetime.now(UTC) - timedelta(days=10))
+    client = MagicMock()
+    client.get.return_value = _mock_response(
+        [
+            {"ghsa_id": "GHSA-new-1", "updated_at": recent},
+            {"ghsa_id": "GHSA-old-1", "updated_at": old},
+            {"ghsa_id": "GHSA-old-2", "updated_at": old},
+        ]
+    )
+    conn = GhsaConnector(client)
+    records = conn.fetch()
+    assert [r.external_id for r in records] == ["GHSA-new-1"]
+    assert client.get.call_count == 1
