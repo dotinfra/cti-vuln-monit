@@ -221,6 +221,76 @@ def _certfr(session: Session, record) -> list[Vulnerability]:
     return out
 
 
+
+
+def _ghsa(session: Session, record) -> list[Vulnerability]:
+    """Normalize a GHSA advisory record. Extracts CVE aliases and GHSA-native data."""
+    payload = record.payload
+    cve_ids = [a.upper() for a in payload.get("aliases", []) if a.upper().startswith("CVE-")]
+    ghsa_id = payload.get("ghsa_id", record.external_id)
+    out = []
+    for cve_id in cve_ids:
+        vuln = get_or_create_vulnerability(session, cve_id)
+        text = f"{payload.get('summary', '')} {payload.get('details', '')}"
+        if payload.get("summary") and not vuln.title:
+            vuln.title = payload["summary"][:200]
+        if payload.get("details") and not vuln.description:
+            vuln.description = payload["details"]
+        # CVSS from GHSA severity
+        severity = (payload.get("severity") or "").lower()
+        cvss_map = {"critical": 9.5, "high": 8.0, "medium": 5.5, "low": 3.0}
+        if severity in cvss_map:
+            _merge_cvss(vuln, cvss_map[severity], "")
+        if is_http_exploitable(text):
+            vuln.http_exploitable = True
+        tags = dict(vuln.tags or {})
+        tags["ghsa_id"] = ghsa_id
+        vuln.tags = tags
+        out.append(vuln)
+    if not cve_ids:
+        # GHSA without CVE alias: store as a source-only record for future matching
+        pass
+    return out
+
+
+def _cveorg(session: Session, record) -> list[Vulnerability]:
+    """Normalize a CVE.org (CVE List v5) record. CNA source of truth."""
+    payload = record.payload
+    cve_id = record.external_id.upper()
+    vuln = get_or_create_vulnerability(session, cve_id)
+    cve_data = payload.get("cve", payload)
+    # Description
+    descriptions = cve_data.get("descriptions", [])
+    desc = next((d.get("value", "") for d in descriptions if d.get("lang") == "en"), "")
+    if desc:
+        vuln.description = desc
+        vuln.title = vuln.title or desc[:200]
+    # CVSS from metrics
+    metrics = cve_data.get("metrics", {}) or {}
+    for key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
+        for metric in metrics.get(key, []) or []:
+            cvss_data = metric.get("cvssData", {}) or metric
+            if cvss_data.get("baseScore") is not None:
+                _merge_cvss(vuln, float(cvss_data["baseScore"]), cvss_data.get("vectorString", ""))
+                break
+    # Dates
+    published = _dt(cve_data.get("published"))
+    if published and (vuln.published_at is None or published < vuln.published_at):
+        vuln.published_at = published
+    modified = _dt(cve_data.get("lastModified"))
+    if modified and (vuln.updated_at is None or modified > vuln.updated_at):
+        vuln.updated_at = modified
+    # CNA references
+    refs = [r.get("url", "") for r in cve_data.get("references", [])]
+    if refs:
+        tags = dict(vuln.tags or {})
+        tags["cna_references"] = refs[:10]
+        vuln.tags = tags
+    if is_http_exploitable(f"{vuln.title} {vuln.description}"):
+        vuln.http_exploitable = True
+    return [vuln]
+
+
 def upsert_vulnerability(session: Session, record) -> list[Vulnerability]:
     """Normalize one raw record into the canonical model. Returns affected vulnerabilities."""
     handler = {
@@ -229,6 +299,8 @@ def upsert_vulnerability(session: Session, record) -> list[Vulnerability]:
         "epss": lambda: [_epss(session, record)],
         "osv": lambda: _osv(session, record),
         "certfr": lambda: _certfr(session, record),
+        "ghsa": lambda: _ghsa(session, record),
+        "cveorg": lambda: _cveorg(session, record),
     }.get(record.source)
     vulns = handler() if handler else []
     session.flush()
