@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#121">1.2.1</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#120">1.2.0</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#112">1.1.2</a>
@@ -204,6 +206,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="121">1.2.1</h3>
+<p>fixes: the GHSA <code>updated</code> date filter and the cvelistV5 <code>since</code> param are now sent as <code>YYYY-MM-DDTHH:MM:SSZ</code> (GitHub rejects microseconds with HTTP 422, which made every ghsa poll fail); the release workflow sets <code>create-storage-record: false</code> on <code>actions/attest</code> (the SBOM artifact lives in the docker job, so the org-level storage record always failed with a warning — the OCI attestation itself is still pushed to GHCR).</p>
 <h3 id="120">1.2.0</h3>
 <p>version-change notification: at boot the running (app, image) version is compared with the last one persisted in <code>connector_state</code> (<code>app_version</code>); on a change (deploy / helm upgrade) an email is sent to the configured recipients and the new version is persisted (first boot sends nothing). Best effort (a failure never blocks startup), metric <code>cti_version_change_notifications_total{status}</code>. New <code>src/cti/version_notif.py</code>, called from the app lifespan. Also adds project skills under <code>skills/</code> (release, add-ingestion-source, review-pr, debug-ingestion), referenced from <code>AGENTS.md</code>.</p>
 <h3 id="112">1.1.2</h3>
