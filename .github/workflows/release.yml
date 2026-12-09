@@ -95,6 +95,9 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+      # actions/attest pushes the SBOM referrer to GHCR via the artifact
+      # metadata API: without this the attestation step warns and skips it.
+      artifact-metadata: write
     env:
       VERSION: ${{ needs.validate.outputs.version }}
     steps:
