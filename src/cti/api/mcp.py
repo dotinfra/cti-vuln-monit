@@ -184,7 +184,7 @@ def build_mcp_app(session_factory, settings) -> Any | None:
         return result
 
     @mcp.tool()
-    def list_sources() -> list[dict]:
+    def list_sources() -> dict:
         """List the ingestion sources/connectors (nvd, kev, osv, certfr, epss,
         ghsa, cveorg) with their last persisted state update and whether a
         captured log file is available on the bucket (logs/<source>.log)."""
