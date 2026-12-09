@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 
-from .base import Connector, RawRecord
+from .base import Connector, RawRecord, github_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ class CveOrgConnector(Connector):
         if cves:
             return self._fetch_cves(cves[:MAX_FOCUSED_CVES])
 
-        since = (datetime.now(UTC) - self._lookback).isoformat().replace("+00:00", "Z")
+        since = github_timestamp(datetime.now(UTC) - self._lookback)
         new_shas = self._list_new_commit_shas(since)
         if new_shas is None:
             return None  # HTTP 304

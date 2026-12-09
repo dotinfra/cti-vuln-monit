@@ -150,6 +150,10 @@ jobs:
           subject-digest: ${{ steps.digest.outputs.digest }}
           sbom-path: _sbom/sbom-amd64.spdx.json
           push-to-registry: true
+          # The SBOM artifact lives in the docker job, so the org-level storage
+          # record cannot be created from this job ("no artifacts found"):
+          # disable it, the OCI attestation is still pushed to GHCR.
+          create-storage-record: false
 
   release:
     name: Package chart, create the release and publish the chart repo

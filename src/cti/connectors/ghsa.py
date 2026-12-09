@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 
-from .base import Connector, RawRecord
+from .base import Connector, RawRecord, github_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ class GhsaConnector(Connector):
                 records.extend(self._parse(response.json(), seen))
             return records
 
-        since = (datetime.now(UTC) - self._lookback).isoformat().replace("+00:00", "Z")
+        since = github_timestamp(datetime.now(UTC) - self._lookback)
         records: list[RawRecord] = []
         seen: set[str] = set()
         for page in range(1, MAX_PAGES + 1):
