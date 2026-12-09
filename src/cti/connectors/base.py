@@ -4,8 +4,15 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime
 
 import httpx
+
+
+def github_timestamp(dt: datetime) -> str:
+    """ISO 8601 timestamp accepted by the GitHub API date filters (the `updated`
+    / `since` query params reject microseconds with HTTP 422)."""
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @dataclass

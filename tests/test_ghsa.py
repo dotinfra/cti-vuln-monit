@@ -57,6 +57,18 @@ def test_ghsa_fetch_with_cve_filter():
     assert call_params.get("cve_id") == "CVE-2026-124275"
 
 
+def test_ghsa_updated_filter_timestamp_format():
+    """GitHub rejects microseconds in the updated date filter with HTTP 422."""
+    import re
+
+    client = MagicMock()
+    client.get.return_value = _mock_response([])
+    conn = GhsaConnector(client)
+    conn.fetch()
+    params = client.get.call_args.kwargs["params"]
+    assert re.fullmatch(r">=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", params["updated"])
+
+
 def _iso(dt: datetime) -> str:
     return dt.isoformat().replace("+00:00", "Z")
 

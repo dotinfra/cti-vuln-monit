@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.2.1
+
+fixes: the GHSA `updated` date filter and the cvelistV5 `since` param are now sent as `YYYY-MM-DDTHH:MM:SSZ` (GitHub rejects microseconds with HTTP 422, which made every ghsa poll fail); the release workflow sets `create-storage-record: false` on `actions/attest` (the SBOM artifact lives in the docker job, so the org-level storage record always failed with a warning — the OCI attestation itself is still pushed to GHCR).
+
+
 ### 1.2.0
 
 version-change notification: at boot the running (app, image) version is compared with the last one persisted in `connector_state` (`app_version`); on a change (deploy / helm upgrade) an email is sent to the configured recipients and the new version is persisted (first boot sends nothing). Best effort (a failure never blocks startup), metric `cti_version_change_notifications_total{status}`. New `src/cti/version_notif.py`, called from the app lifespan. Also adds project skills under `skills/` (release, add-ingestion-source, review-pr, debug-ingestion), referenced from `AGENTS.md`.
