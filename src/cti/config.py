@@ -104,6 +104,8 @@ class Settings(BaseSettings):
     poll_nvd_minutes: int = 30
     poll_kev_minutes: int = 30
     poll_osv_minutes: int = 120
+    poll_ghsa_minutes: int = 30
+    poll_cveorg_minutes: int = 30
 
     # Version reporting (GET /v1/version, MCP get_version): the Helm chart injects
     # CTI_IMAGE_TAG (= .Chart.AppVersion, the pushed image tag) and CTI_CHART_VERSION
