@@ -19,6 +19,12 @@ logger = logging.getLogger(__name__)
 GHSA_LIST_URL = "https://api.github.com/advisories"
 
 DEFAULT_LOOKBACK_HOURS = 48
+# The list endpoint is sorted by updated desc: the whole lookback window is
+# paged through (not just the first page) so no advisory updated inside the
+# window is skipped, whatever the volume. The page cap keeps the cycle inside
+# the GitHub rate limit (60 requests/hour anonymous, 5000 with a token).
+ADVISORIES_PER_PAGE = 100
+MAX_PAGES = 10
 
 
 class GhsaConnector(Connector):
@@ -45,10 +51,14 @@ class GhsaConnector(Connector):
 
         GET /advisories returns a bare JSON array (not a search-style
         {"items": [...]} envelope) and has no /search/advisories route.
+        The window is paged through until exhaustion (the list is sorted by
+        updated desc) so no advisory is skipped; records are deduplicated by
+        ghsa_id because an advisory updated while paging can appear twice.
         Focused mode (cves given) queries one advisory per CVE id.
         """
         if cves:
             records: list[RawRecord] = []
+            seen: set[str] = set()
             for cve_id in cves[:20]:
                 response = self._client.get(
                     GHSA_LIST_URL,
@@ -59,32 +69,53 @@ class GhsaConnector(Connector):
                 if response.status_code == 304:
                     continue
                 response.raise_for_status()
-                records.extend(self._parse(response.json()))
+                records.extend(self._parse(response.json(), seen))
             return records
 
         since = (datetime.now(UTC) - self._lookback).isoformat().replace("+00:00", "Z")
-        params = {
-            "per_page": 100,
-            "sort": "updated",
-            "direction": "desc",
-            "updated": f">={since}",
-        }
-        response = self._client.get(
-            GHSA_LIST_URL,
-            params=params,
-            headers={**self._headers(), **self._conditional_headers()},
-            timeout=60,
-        )
-        if response.status_code == 304:
-            return None
-        response.raise_for_status()
-        self._store_validators(response)
-        return self._parse(response.json())
+        records: list[RawRecord] = []
+        seen: set[str] = set()
+        for page in range(1, MAX_PAGES + 1):
+            params = {
+                "per_page": ADVISORIES_PER_PAGE,
+                "page": page,
+                "sort": "updated",
+                "direction": "desc",
+                "updated": f">={since}",
+            }
+            headers = self._headers()
+            if page == 1:
+                headers = {**headers, **self._conditional_headers()}
+            response = self._client.get(
+                GHSA_LIST_URL, params=params, headers=headers, timeout=60
+            )
+            if response.status_code == 304:
+                return None
+            response.raise_for_status()
+            if page == 1:
+                self._store_validators(response)
+            items = response.json()
+            if not items:
+                break
+            for item in items:
+                updated = str(item.get("updated_at") or "")
+                if updated and updated < since:
+                    # Window exhausted (list is sorted by updated desc).
+                    return records
+                ghsa_id = item.get("ghsa_id")
+                if ghsa_id and ghsa_id not in seen:
+                    seen.add(ghsa_id)
+                    records.append(RawRecord(source="ghsa", external_id=ghsa_id, payload=item))
+            if len(items) < ADVISORIES_PER_PAGE:
+                break
+        return records
 
-    def _parse(self, items: list) -> list[RawRecord]:
+    def _parse(self, items: list, seen: set[str] | None = None) -> list[RawRecord]:
+        seen = seen if seen is not None else set()
         records: list[RawRecord] = []
         for item in items:
             ghsa_id = item.get("ghsa_id")
-            if ghsa_id:
+            if ghsa_id and ghsa_id not in seen:
+                seen.add(ghsa_id)
                 records.append(RawRecord(source="ghsa", external_id=ghsa_id, payload=item))
         return records
