@@ -161,9 +161,10 @@ quota). Without it the connectors run anonymously.</p>
 </code></pre>
 <h2 id="2-rest-api-hal-hateoas">2. REST API (HAL / HATEOAS)</h2>
 <p>Base URL: <code>https://&lt;ingress-host&gt;</code>. Auth: <code>Authorization: Bearer &lt;CTI_API_TOKEN&gt;</code>
-(same token for REST and MCP). <code>GET /</code>, <code>GET /v1/health</code> and <code>GET /v1/version</code> are
-public; <code>GET /metrics</code> requires the bearer token (the metrics reveal internal
-posture: alert counts, versions, API routes) and stays Prometheus text.</p>
+(same token for REST, MCP and GraphQL). Only <code>GET /</code> (HAL entry point, links
+only — no data) and <code>GET /v1/health</code> are public. <code>GET /v1/version</code>,
+<code>GET /metrics</code>, and the API docs (<code>/docs</code>, <code>/redoc</code>, <code>/openapi.json</code>) all
+require the bearer token; <code>/metrics</code> stays Prometheus text.</p>
 <p><strong>Single response format: HAL (<code>application/hal+json</code>).</strong> <code>GET /</code> is the entry
 point and returns the starting links — clients follow <code>_links</code> and never build
 URLs themselves. Every resource carries <code>_links</code> (at least <code>self</code>, plus related
@@ -181,8 +182,8 @@ curl -s &quot;$BASE/&quot;
 #    inventory:reload (POST), admin:snapshot (POST), admin:test-notifications (POST)
 
 curl -s -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/health&quot;
-# app / image / chart versions (app from src/cti/__init__.py, image+chart from Chart.yaml)
-curl -s &quot;$BASE/v1/version&quot;
+# app / image / chart versions — bearer token required (version disclosure)
+curl -s -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$BASE/v1/version&quot;
 # KEV-listed, internet-exploitable, seen since a date — top 50 by default;
 # uniform conventions: sort=-cvss_score, fields=cve_id,cvss_score, limit/offset
 curl -s -H &quot;Authorization: Bearer $TOKEN&quot; \
