@@ -34,6 +34,13 @@ from cti.scheduler import process_new_vulnerabilities
 TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
+
+def items(response, name):
+    """Extract the _embedded collection items from a HAL response."""
+    return response.json()["_embedded"][name]
+
+
+
 CVE_CONFIRMED = "CVE-2026-200001"  # PHP, CPE-confirmed on web-01
 CVE_CANDIDATE = "CVE-2026-200002"  # WordPress, keyword-only ("php" in text)
 
@@ -274,19 +281,23 @@ def seed_app(app, with_legacy_candidate: bool = False):
 
 def test_rest_alerts_confirmed_only_default(client, app):
     seed_app(app, with_legacy_candidate=True)
-    body = client.get("/v1/alerts", headers=AUTH).json()
+    body = items(client.get("/v1/alerts", headers=AUTH), "alerts")
     assert len(body) == 1
     assert body[0]["kind"] == "alert"
     assert body[0]["priority"] == "P2"
 
-    body = client.get("/v1/alerts", params={"confirmed_only": "false"}, headers=AUTH).json()
+    body = items(
+        client.get("/v1/alerts", params={"confirmed_only": "false"}, headers=AUTH), "alerts"
+    )
     assert {a["kind"] for a in body} == {"alert", "candidate"}
     assert {a["priority"] for a in body} == {"P2", "P3"}
 
 
 def test_rest_alert_detail_exposes_kind(client, app):
     seed_app(app, with_legacy_candidate=True)
-    alerts = client.get("/v1/alerts", params={"confirmed_only": "false"}, headers=AUTH).json()
+    alerts = items(
+        client.get("/v1/alerts", params={"confirmed_only": "false"}, headers=AUTH), "alerts"
+    )
     candidate = next(a for a in alerts if a["kind"] == "candidate")
     detail = client.get(f"/v1/alerts/{candidate['id']}", headers=AUTH).json()
     assert detail["kind"] == "candidate"
@@ -295,20 +306,26 @@ def test_rest_alert_detail_exposes_kind(client, app):
 
 def test_rest_vulnerabilities_asset_filter_confirmed_only(client, app):
     seed_app(app)
-    body = client.get("/v1/vulnerabilities", params={"asset": "web-01"}, headers=AUTH).json()
+    body = items(
+        client.get("/v1/vulnerabilities", params={"asset": "web-01"}, headers=AUTH),
+        "vulnerabilities",
+    )
     assert {v["cve_id"] for v in body} == {CVE_CONFIRMED}
 
-    body = client.get(
-        "/v1/vulnerabilities",
-        params={"asset": "web-01", "confirmed_only": "false"},
-        headers=AUTH,
-    ).json()
+    body = items(
+        client.get(
+            "/v1/vulnerabilities",
+            params={"asset": "web-01", "confirmed_only": "false"},
+            headers=AUTH,
+        ),
+        "vulnerabilities",
+    )
     assert {v["cve_id"] for v in body} == {CVE_CONFIRMED, CVE_CANDIDATE}
 
 
 def test_rest_assets_counts_candidates(client, app):
     seed_app(app)
-    body = client.get("/v1/assets", headers=AUTH).json()
+    body = items(client.get("/v1/assets", headers=AUTH), "assets")
     web = next(a for a in body if a["name"] == "web-01")
     assert web["matches"] == 2
     assert web["unconfirmed_candidates"] == 1

@@ -48,6 +48,7 @@ def list_assets(session, limit: int = 50, offset: int = 0) -> list[dict]:
 def list_alerts(
     session,
     priority: str | None = None,
+    asset: str | None = None,
     confirmed_only: bool = True,
     acknowledged: bool | None = None,
     limit: int = 50,
@@ -58,12 +59,17 @@ def list_alerts(
     confirmed_only (issue #36, default True) excludes candidate alerts
     (unconfirmed keyword-only matches, kind="candidate"). acknowledged=True
     returns only acknowledged alerts, False only unacknowledged ones.
+    asset filters on the asset name (Match/Asset join).
     """
     query = select(Alert).where(Alert.superseded_by.is_(None))
     if confirmed_only:
         query = query.where(Alert.kind == "alert")
     if priority:
         query = query.where(Alert.priority == priority)
+    if asset:
+        query = query.join(Match, Match.id == Alert.match_id).join(
+            Asset, Asset.id == Match.asset_id
+        ).where(Asset.name == asset)
     if acknowledged is True:
         query = query.where(Alert.acknowledged_at.is_not(None))
     elif acknowledged is False:

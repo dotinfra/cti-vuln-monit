@@ -62,32 +62,50 @@ Retrieve the API token (REST + MCP bearer):
 kubectl get secret cti-credentials -n cti -o jsonpath='{.data.CTI_API_TOKEN}' | base64 -d
 ```
 
-## 2. REST API
+## 2. REST API (HAL / HATEOAS)
 
 Base URL: `https://<ingress-host>`. Auth: `Authorization: Bearer <CTI_API_TOKEN>`
-(same token for REST and MCP). `GET /v1/health` and `GET /v1/version` are public;
-`GET /metrics` requires the bearer token (the metrics reveal internal posture:
-alert counts, versions, API routes).
+(same token for REST and MCP). `GET /`, `GET /v1/health` and `GET /v1/version` are
+public; `GET /metrics` requires the bearer token (the metrics reveal internal
+posture: alert counts, versions, API routes) and stays Prometheus text.
+
+**Single response format: HAL (`application/hal+json`).** `GET /` is the entry
+point and returns the starting links — clients follow `_links` and never build
+URLs themselves. Every resource carries `_links` (at least `self`, plus related
+links and possible actions with their HTTP `method`); related resources are in
+`_embedded` when needed. Collections use uniform query conventions:
+`limit`/`offset` (with `next`/`prev` links and a `page` object), `sort=-<field>`,
+`fields=a,b,c` (partial fields). Errors share one shape:
+`{"error": {"status", "code", "message"}}` with a coherent HTTP status.
 
 ```bash
 TOKEN=$(kubectl get secret cti-credentials -n cti -o jsonpath='{.data.CTI_API_TOKEN}' | base64 -d)
 BASE=https://<ingress-host>
 
+# entry point: starting links (follow _links from there — do not hardcode paths)
+curl -s "$BASE/"
+# -> _links: health, version, vulnerabilities, assets, alerts, metrics,
+#    inventory:reload (POST), admin:snapshot (POST), admin:test-notifications (POST)
+
 curl -s -H "Authorization: Bearer $TOKEN" "$BASE/v1/health"
 # app / image / chart versions (app from src/cti/__init__.py, image+chart from Chart.yaml)
 curl -s "$BASE/v1/version"
-# KEV-listed, internet-exploitable, seen in the last 24 h, top 20 by default
+# KEV-listed, internet-exploitable, seen since a date — top 50 by default;
+# uniform conventions: sort=-cvss_score, fields=cve_id,cvss_score, limit/offset
 curl -s -H "Authorization: Bearer $TOKEN" \
-  "$BASE/v1/vulnerabilities?kev=true&http_exploitable=true&since=2026-11-30T00:00:00Z&limit=20"
+  "$BASE/v1/vulnerabilities?kev=true&http_exploitable=true&since=2026-11-30T00:00:00Z&sort=-cvss_score&limit=20"
 # CVEs matched against one asset, with active P0/P1 alerts
 curl -s -H "Authorization: Bearer $TOKEN" \
   "$BASE/v1/vulnerabilities?asset=nextcloud&priority=P0"
+# asset collection; one asset: GET /v1/assets/{asset_name} (link in each item's _links.self)
 curl -s -H "Authorization: Bearer $TOKEN" "$BASE/v1/assets"
 # active alerts; candidates (unconfirmed keyword-only matches, issue #36) are
 # excluded by default — add confirmed_only=false to list them (kind="candidate")
 curl -s -H "Authorization: Bearer $TOKEN" "$BASE/v1/alerts?limit=50"
-curl -s -H "Authorization: Bearer $TOKEN" "$BASE/v1/alerts?confirmed_only=false&limit=50"
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/v1/alerts?confirmed_only=false&asset=nextcloud&acknowledged=false"
+# one alert: _links.self points here from the collection, plus ack (POST), asset, vulnerability
 curl -s -H "Authorization: Bearer $TOKEN" "$BASE/v1/alerts/42"
+# actions (declared as links with method=POST from GET / and from each alert):
 # reload the inventory without restarting the pod: re-correlates the scoped CVEs
 # (existing matches, last 30 days, KEV/CERT-FR — tune with CTI_REMATCH_WINDOW_DAYS,
 # 0 = full re-correlation) and returns counts

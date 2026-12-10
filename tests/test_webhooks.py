@@ -78,7 +78,7 @@ def test_stale_timestamp_401(client):
     test_client, _ = client
     response = post_webhook(test_client, "cve-report", {"cve_id": "CVE-1"}, ts="1000000000")
     assert response.status_code == 401
-    assert response.json()["detail"] == "stale timestamp"
+    assert response.json()["error"]["message"] == "stale timestamp"
 
 
 def test_bad_signature_403_fast(client):

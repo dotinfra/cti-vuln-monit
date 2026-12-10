@@ -93,6 +93,7 @@ def main() -> None:
     assets_parser.add_argument("--offset", type=int, default=0)
     alerts_parser = sub.add_parser("alerts", help="list active alerts (same as GET /v1/alerts)")
     alerts_parser.add_argument("--priority", default=None, help="only this priority (P0-P3)")
+    alerts_parser.add_argument("--asset", default=None, help="only this asset name")
     alerts_parser.add_argument(
         "--candidates",
         action="store_true",
@@ -265,6 +266,7 @@ def main() -> None:
             result = list_alerts(
                 session,
                 priority=args.priority,
+                asset=args.asset,
                 confirmed_only=not args.candidates,
                 acknowledged=acknowledged,
                 limit=args.limit,

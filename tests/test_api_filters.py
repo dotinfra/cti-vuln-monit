@@ -18,6 +18,12 @@ from cti.pipeline.match import AssetSpec
 from cti.pipeline.normalize import upsert_vulnerability
 from cti.scheduler import process_new_vulnerabilities
 
+
+def items(response, name):
+    """Extract the _embedded collection items from a HAL response."""
+    return response.json()["_embedded"][name]
+
+
 TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -179,13 +185,13 @@ def test_health_is_public(client):
 def test_filter_by_asset(client, seeded):
     response = client.get("/v1/vulnerabilities", params={"asset": "web-01"}, headers=AUTH)
     assert response.status_code == 200
-    cves = {v["cve_id"] for v in response.json()}
+    cves = {v["cve_id"] for v in items(response, "vulnerabilities")}
     assert cves == {seeded["p0"], seeded["p1"]}
 
 
 def test_filter_by_asset_other(client, seeded):
     response = client.get("/v1/vulnerabilities", params={"asset": "api-01"}, headers=AUTH)
-    cves = {v["cve_id"] for v in response.json()}
+    cves = {v["cve_id"] for v in items(response, "vulnerabilities")}
     assert cves == {seeded["p2"]}
 
 
@@ -193,7 +199,7 @@ def test_filter_by_priority(client, seeded):
     response = client.get(
         "/v1/vulnerabilities", params={"priority": "P0"}, headers=AUTH
     )
-    cves = {v["cve_id"] for v in response.json()}
+    cves = {v["cve_id"] for v in items(response, "vulnerabilities")}
     assert cves == {seeded["p0"]}
 
 
@@ -202,7 +208,7 @@ def test_filter_by_priority_p2(client, seeded):
     response = client.get(
         "/v1/vulnerabilities", params={"priority": "P2"}, headers=AUTH
     )
-    cves = {v["cve_id"] for v in response.json()}
+    cves = {v["cve_id"] for v in items(response, "vulnerabilities")}
     assert cves == {seeded["p1"], seeded["p2"]}
 
 
@@ -212,7 +218,7 @@ def test_filter_by_asset_and_priority(client, seeded):
         params={"asset": "web-01", "priority": "P2"},
         headers=AUTH,
     )
-    cves = {v["cve_id"] for v in response.json()}
+    cves = {v["cve_id"] for v in items(response, "vulnerabilities")}
     assert cves == {seeded["p1"]}
 
 
@@ -220,34 +226,34 @@ def test_filter_by_since(client, seeded):
     # Fixtures carry lastModified=2026-10-22T06:00Z (naive-UTC in the DB).
     after_all = "2026-10-23T00:00:00Z"
     response = client.get("/v1/vulnerabilities", params={"since": after_all}, headers=AUTH)
-    assert response.json() == []
+    assert items(response, "vulnerabilities") == []
 
     before_all = "2026-10-21T00:00:00Z"
     response = client.get("/v1/vulnerabilities", params={"since": before_all}, headers=AUTH)
-    assert len(response.json()) == 3
+    assert len(items(response, "vulnerabilities")) == 3
 
     # Naive (timezone-less) timestamps are accepted too.
     response = client.get(
         "/v1/vulnerabilities", params={"since": "2026-10-21T00:00:00"}, headers=AUTH
     )
-    assert len(response.json()) == 3
+    assert len(items(response, "vulnerabilities")) == 3
 
 
 def test_filter_unknown_asset_empty(client, seeded):
     response = client.get(
         "/v1/vulnerabilities", params={"asset": "nonexistent"}, headers=AUTH
     )
-    assert response.json() == []
+    assert items(response, "vulnerabilities") == []
 
 
 def test_filter_unknown_priority_empty(client, seeded):
     response = client.get("/v1/vulnerabilities", params={"priority": "P3"}, headers=AUTH)
-    assert response.json() == []
+    assert items(response, "vulnerabilities") == []
 
 
 def test_existing_filters_still_work(client, seeded):
     response = client.get("/v1/vulnerabilities", params={"kev": "true"}, headers=AUTH)
-    cves = {v["cve_id"] for v in response.json()}
+    cves = {v["cve_id"] for v in items(response, "vulnerabilities")}
     assert cves == {seeded["p0"]}
 
 
@@ -279,17 +285,19 @@ def test_pagination_limit_offset(client, seeded):
     response = client.get(
         "/v1/vulnerabilities", params={"limit": 1, "offset": 0}, headers=AUTH
     )
-    assert len(response.json()) == 1
+    assert len(items(response, "vulnerabilities")) == 1
     response = client.get(
         "/v1/vulnerabilities", params={"limit": 1, "offset": 1}, headers=AUTH
     )
-    assert len(response.json()) == 1
-    ids_page1 = client.get(
-        "/v1/vulnerabilities", params={"limit": 2, "offset": 0}, headers=AUTH
-    ).json()
-    ids_page2 = client.get(
-        "/v1/vulnerabilities", params={"limit": 2, "offset": 2}, headers=AUTH
-    ).json()
+    assert len(items(response, "vulnerabilities")) == 1
+    ids_page1 = items(
+        client.get("/v1/vulnerabilities", params={"limit": 2, "offset": 0}, headers=AUTH),
+        "vulnerabilities",
+    )
+    ids_page2 = items(
+        client.get("/v1/vulnerabilities", params={"limit": 2, "offset": 2}, headers=AUTH),
+        "vulnerabilities",
+    )
     assert len(ids_page1) == 2
     assert len(ids_page2) == 1
     all_cves = {v["cve_id"] for v in ids_page1 + ids_page2}
@@ -298,14 +306,14 @@ def test_pagination_limit_offset(client, seeded):
 
 def test_assets_pagination(client, seeded):
     response = client.get("/v1/assets", params={"limit": 1, "offset": 0}, headers=AUTH)
-    assert len(response.json()) == 1
+    assert len(items(response, "assets")) == 1
     response = client.get("/v1/assets", params={"limit": 1, "offset": 1}, headers=AUTH)
-    assert len(response.json()) == 1
+    assert len(items(response, "assets")) == 1
 
 
 def test_alerts_pagination(client, seeded):
     response = client.get("/v1/alerts", params={"limit": 2, "offset": 0}, headers=AUTH)
-    assert len(response.json()) == 2
+    assert len(items(response, "alerts")) == 2
 
 
 def test_version_endpoint(client):
@@ -513,7 +521,7 @@ def test_inventory_reload_recorrelates(client):
 
 
 def test_ack_alert(client, seeded):
-    alerts = client.get("/v1/alerts", headers=AUTH).json()
+    alerts = items(client.get("/v1/alerts", headers=AUTH), "alerts")
     assert alerts
     alert_id = alerts[0]["id"]
     assert alerts[0]["acknowledged_at"] is None
@@ -526,9 +534,9 @@ def test_ack_alert(client, seeded):
     assert body["acknowledged_by"] == "nicolas"
     assert body["acknowledged_at"]
 
-    acked = client.get("/v1/alerts?acknowledged=true", headers=AUTH).json()
+    acked = items(client.get("/v1/alerts?acknowledged=true", headers=AUTH), "alerts")
     assert [a["id"] for a in acked] == [alert_id]
-    unacked = client.get("/v1/alerts?acknowledged=false", headers=AUTH).json()
+    unacked = items(client.get("/v1/alerts?acknowledged=false", headers=AUTH), "alerts")
     assert alert_id not in [a["id"] for a in unacked]
 
     detail = client.get(f"/v1/alerts/{alert_id}", headers=AUTH).json()
@@ -536,7 +544,7 @@ def test_ack_alert(client, seeded):
 
 
 def test_ack_alert_requires_token(client, seeded):
-    alerts = client.get("/v1/alerts", headers=AUTH).json()
+    alerts = items(client.get("/v1/alerts", headers=AUTH), "alerts")
     assert client.post(f"/v1/alerts/{alerts[0]['id']}/ack").status_code == 401
 
 

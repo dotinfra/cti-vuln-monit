@@ -157,13 +157,14 @@ def build_mcp_app(session_factory, settings) -> Any | None:
     @mcp.tool()
     def list_alerts(
         priority: str = "",
+        asset: str = "",
         confirmed_only: bool = True,
         acknowledged: bool | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[dict]:
         """List active (non-superseded) alerts with cve_id / asset (same as
-        GET /v1/alerts). priority="P1" filters by priority; confirmed_only=False
+        GET /v1/alerts). priority="P1" and asset="web-01" filter; confirmed_only=False
         includes unconfirmed keyword-only candidates (kind="candidate");
         acknowledged=True/False filters by ack state."""
         from ..queries import list_alerts as list_alerts_query
@@ -172,6 +173,7 @@ def build_mcp_app(session_factory, settings) -> Any | None:
             return list_alerts_query(
                 session,
                 priority=priority or None,
+                asset=asset or None,
                 confirmed_only=confirmed_only,
                 acknowledged=acknowledged,
                 limit=limit,
