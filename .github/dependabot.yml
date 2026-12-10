@@ -40,7 +40,7 @@ updates:
 
   # Image de base du Dockerfile : debian:trixie-slim (tag flottant, le
   # digest est rafraîchi) + la directive "# syntax=docker/dockerfile:1".
-  # Hors périmètre de Dependabot : PYTHON_VERSION=3.15.2 (ENV) et
+  # Hors périmètre de Dependabot : PYTHON_VERSION=3.15.3 (ENV) et
   # "pip install uv==0.11.13" dans le Dockerfile.
   - package-ecosystem: "docker"
     directory: "/"
