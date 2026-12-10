@@ -37,6 +37,24 @@ CROSS_SURFACE_FEATURES = [
         "rest": "/v1/inventory/reload",
         "mcp": "reload_inventory",
     },
+    {
+        "name": "list inventory assets",
+        "cli": "assets",
+        "rest": "/v1/assets",
+        "mcp": "list_assets",
+    },
+    {
+        "name": "list active alerts",
+        "cli": "alerts",
+        "rest": "/v1/alerts",
+        "mcp": "list_alerts",
+    },
+    {
+        "name": "get alert detail",
+        "cli": "alert",
+        "rest": "/v1/alerts/{alert_id}",
+        "mcp": "get_alert",
+    },
 ]
 
 

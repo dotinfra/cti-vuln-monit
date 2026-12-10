@@ -149,7 +149,7 @@ def test_mcp_with_token_initializes(client):
 # ------------------------------------------------------- five tools
 
 
-def test_mcp_lists_nine_tools(client):
+def test_mcp_lists_tools(client):
     test_client, _ = client
     headers = mcp_session(test_client)
     response = test_client.post(
@@ -161,10 +161,13 @@ def test_mcp_lists_nine_tools(client):
     tools = parse_sse(response.text)["result"]["tools"]
     assert sorted(t["name"] for t in tools) == [
         "acknowledge_alert",
+        "get_alert",
         "get_alert_history",
         "get_asset_exposure",
         "get_connector_log",
         "get_version",
+        "list_alerts",
+        "list_assets",
         "list_sources",
         "query_vulnerabilities",
         "reload_inventory",
@@ -474,3 +477,39 @@ def test_mcp_acknowledge_alert(client):
     result = _call_tool(test_client, headers, 32, "acknowledge_alert", {"alert_id": 999999})
     payload = json.loads(result["content"][0]["text"])
     assert "error" in payload
+
+
+def _tool_items(result):
+    """FastMCP serializes a list return as one text content item per element."""
+    return [json.loads(c["text"]) for c in result["content"]]
+
+
+def test_mcp_list_assets_list_alerts_get_alert(client):
+    test_client, app = client
+    seed(app)
+    headers = mcp_session(test_client)
+
+    result = _call_tool(test_client, headers, 30, "list_assets", {})
+    assert result["isError"] is False
+    assets = _tool_items(result)
+    assert any(a["name"] == "web-01" and a["matches"] >= 1 for a in assets)
+
+    result = _call_tool(test_client, headers, 31, "list_alerts", {})
+    assert result["isError"] is False
+    alerts = _tool_items(result)
+    assert alerts and alerts[0]["cve_id"] == CVE_ID and alerts[0]["asset"] == "web-01"
+
+    result = _call_tool(test_client, headers, 32, "list_alerts", {"priority": "P3"})
+    alerts_p3 = _tool_items(result)
+    assert all(a["priority"] == "P3" for a in alerts_p3)
+
+    alert_id = alerts[0]["id"]
+    result = _call_tool(test_client, headers, 33, "get_alert", {"alert_id": alert_id})
+    assert result["isError"] is False
+    detail = json.loads(result["content"][0]["text"])
+    assert detail["id"] == alert_id
+    assert detail["cve_id"] == CVE_ID
+    assert "notification_history" in detail
+
+    result = _call_tool(test_client, headers, 34, "get_alert", {"alert_id": 99999})
+    assert "alert not found" in result["content"][0]["text"]

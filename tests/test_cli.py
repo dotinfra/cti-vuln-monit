@@ -72,3 +72,45 @@ def test_cli_ack_superseded_alert_exits_1(seeded_db, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         _run_cli(monkeypatch, "ack", "1")
     assert exc.value.code == 1
+
+
+def test_cli_assets_lists_inventory(seeded_db, monkeypatch, capsys):
+    import json
+
+    _run_cli(monkeypatch, "assets")
+    out = json.loads(capsys.readouterr().out)
+    assert out[0]["name"] == "web-01"
+    assert out[0]["matches"] == 1
+
+
+def test_cli_alerts_lists_and_filters(seeded_db, monkeypatch, capsys):
+    import json
+
+    _run_cli(monkeypatch, "alerts")
+    out = json.loads(capsys.readouterr().out)
+    assert len(out) == 1 and out[0]["cve_id"] == "CVE-2026-000001" and out[0]["asset"] == "web-01"
+
+    _run_cli(monkeypatch, "alerts", "--priority", "P1")
+    assert json.loads(capsys.readouterr().out) == []
+
+    _run_cli(monkeypatch, "alerts", "--unacknowledged")
+    assert len(json.loads(capsys.readouterr().out)) == 1
+    _run_cli(monkeypatch, "alerts", "--acknowledged")
+    assert json.loads(capsys.readouterr().out) == []
+
+
+def test_cli_alert_detail(seeded_db, monkeypatch, capsys):
+    import json
+
+    _run_cli(monkeypatch, "alert", "1")
+    out = json.loads(capsys.readouterr().out)
+    assert out["id"] == 1
+    assert out["cve_id"] == "CVE-2026-000001"
+    assert out["notification_history"] == []
+
+
+def test_cli_alert_unknown_exits_1(seeded_db, monkeypatch, capsys):
+    with pytest.raises(SystemExit) as exc:
+        _run_cli(monkeypatch, "alert", "99999")
+    assert exc.value.code == 1
+    assert "no alert with id 99999" in capsys.readouterr().out

@@ -146,6 +146,49 @@ def build_mcp_app(session_factory, settings) -> Any | None:
             }
 
     @mcp.tool()
+    def list_assets(limit: int = 50, offset: int = 0) -> list[dict]:
+        """List the Tier A inventory assets with match and unconfirmed-candidate
+        counts (same as GET /v1/assets)."""
+        from ..queries import list_assets as list_assets_query
+
+        with session_factory() as session:
+            return list_assets_query(session, limit=limit, offset=offset)
+
+    @mcp.tool()
+    def list_alerts(
+        priority: str = "",
+        confirmed_only: bool = True,
+        acknowledged: bool | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict]:
+        """List active (non-superseded) alerts with cve_id / asset (same as
+        GET /v1/alerts). priority="P1" filters by priority; confirmed_only=False
+        includes unconfirmed keyword-only candidates (kind="candidate");
+        acknowledged=True/False filters by ack state."""
+        from ..queries import list_alerts as list_alerts_query
+
+        with session_factory() as session:
+            return list_alerts_query(
+                session,
+                priority=priority or None,
+                confirmed_only=confirmed_only,
+                acknowledged=acknowledged,
+                limit=limit,
+                offset=offset,
+            )
+
+    @mcp.tool()
+    def get_alert(alert_id: int) -> dict:
+        """One alert with its match, CVE, asset and notification history
+        (same as GET /v1/alerts/{alert_id})."""
+        from ..queries import get_alert_detail
+
+        with session_factory() as session:
+            detail = get_alert_detail(session, alert_id)
+        return detail if detail is not None else {"error": "alert not found"}
+
+    @mcp.tool()
     def get_alert_history(cve_id: str) -> list[dict]:
         """Get the alert history for one CVE across all assets."""
         with session_factory() as session:

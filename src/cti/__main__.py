@@ -1,12 +1,13 @@
 """Command-line entry point.
 
 cti serve | run | snapshot | digest | rebuild | archive-consolidate | bump-version
-    | reload-inventory (alias: rematch) | ack
+    | reload-inventory (alias: rematch) | ack | assets | alerts | alert
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 
@@ -85,6 +86,28 @@ def main() -> None:
     ack_parser.add_argument(
         "--by", default="cli", help="operator recorded in acknowledged_by (default: cli)"
     )
+    assets_parser = sub.add_parser(
+        "assets", help="list inventory assets with match counts (same as GET /v1/assets)"
+    )
+    assets_parser.add_argument("--limit", type=int, default=50)
+    assets_parser.add_argument("--offset", type=int, default=0)
+    alerts_parser = sub.add_parser("alerts", help="list active alerts (same as GET /v1/alerts)")
+    alerts_parser.add_argument("--priority", default=None, help="only this priority (P0-P3)")
+    alerts_parser.add_argument(
+        "--candidates",
+        action="store_true",
+        help='include unconfirmed candidates too (confirmed_only=false, kind="candidate")',
+    )
+    alerts_parser.add_argument("--acknowledged", action="store_true", help="only acked alerts")
+    alerts_parser.add_argument(
+        "--unacknowledged", action="store_true", help="only unacknowledged alerts"
+    )
+    alerts_parser.add_argument("--limit", type=int, default=50)
+    alerts_parser.add_argument("--offset", type=int, default=0)
+    alert_parser = sub.add_parser(
+        "alert", help="alert detail with notification history (same as GET /v1/alerts/{id})"
+    )
+    alert_parser.add_argument("alert_id", type=int, help="id of the alert (see 'cti alerts')")
 
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
@@ -214,6 +237,54 @@ def main() -> None:
                 f"({vuln.cve_id if vuln else '?'} on {asset.name if asset else '?'}) "
                 f"by {alert.acknowledged_by} at {alert.acknowledged_at}"
             )
+    elif args.command == "assets":
+        from .config import get_settings
+        from .db import get_engine, init_db, make_session_factory
+        from .queries import list_assets
+
+        settings = get_settings()
+        engine = get_engine(settings.sqlite_path)
+        init_db(engine)
+        with make_session_factory(engine)() as session:
+            result = list_assets(session, limit=args.limit, offset=args.offset)
+        print(json.dumps(result, indent=2, default=str))
+    elif args.command == "alerts":
+        from .config import get_settings
+        from .db import get_engine, init_db, make_session_factory
+        from .queries import list_alerts
+
+        settings = get_settings()
+        engine = get_engine(settings.sqlite_path)
+        init_db(engine)
+        acknowledged = None
+        if args.acknowledged:
+            acknowledged = True
+        elif args.unacknowledged:
+            acknowledged = False
+        with make_session_factory(engine)() as session:
+            result = list_alerts(
+                session,
+                priority=args.priority,
+                confirmed_only=not args.candidates,
+                acknowledged=acknowledged,
+                limit=args.limit,
+                offset=args.offset,
+            )
+        print(json.dumps(result, indent=2, default=str))
+    elif args.command == "alert":
+        from .config import get_settings
+        from .db import get_engine, init_db, make_session_factory
+        from .queries import get_alert_detail
+
+        settings = get_settings()
+        engine = get_engine(settings.sqlite_path)
+        init_db(engine)
+        with make_session_factory(engine)() as session:
+            detail = get_alert_detail(session, args.alert_id)
+        if detail is None:
+            print(f"no alert with id {args.alert_id}")
+            raise SystemExit(1)
+        print(json.dumps(detail, indent=2, default=str))
 
 
 if __name__ == "__main__":
