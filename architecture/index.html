@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#131">1.3.1</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#130">1.3.0</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#121">1.2.1</a>
@@ -208,6 +210,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="131">1.3.1</h3>
+<p>cveorg fixes (regression CVE-2026-124275, missed during the 2026-12-09 pod outage) + backlog caps + inventory docs: <code>_cveorg</code> now parses the real cveawg payload (CVE Record v5: <code>cveMetadata</code> + <code>containers.cna</code>) instead of the legacy <code>{"cve": ...}</code> wrapper — cveorg-ingested CVEs used to land as empty shells (no title/description/CVSS/dates) and could never reach a confirmed match; <code>containers.cna.affected</code> is converted to <code>tags["affected"]</code> (same shape as the NVD CPE bounds) so CPE+version matching works, CVSS comes from the <code>cvssV3_1</code>/<code>cvssV4_0</code> metrics list. A failed cveawg detail fetch (non-200/exception) no longer advances the commit cursor past its commit: failed CVE ids are reported and retried on the next run instead of being silently dropped. Backlog caps raised to drain faster after an outage: <code>MAX_LIST_PAGES</code> 10→30, <code>MAX_COMMITS_PER_CYCLE</code> 100→300, <code>MAX_CVE_DETAILS</code> 200→600 (still inside the authenticated GitHub rate limit at the 30-min cadence). Docs: <code>usage.md</code> now states that alerts only fire on confirmed matches and shows a <code>identifiers.cpe</code> example (keyword-only hits stay candidates, issue #36); the demo inventory declares CPEs (php, go).</p>
 <h3 id="130">1.3.0</h3>
 <p>per-connector logs on the bucket + MCP access: each pipeline run captures the log records a connector emits during its fetch and uploads them as <code>logs/&lt;source&gt;.log</code> on Object Storage (one file per connector, overwritten each run; best effort, never blocks ingestion). New MCP tools: <code>list_sources()</code> (ingestion sources with last state update + log availability) and <code>get_connector_log(source, max_lines)</code> (tail of <code>logs/&lt;source&gt;.log</code>). New <code>src/cti/connectors/logs.py</code>, wired in the scheduler fetch loop.</p>
 <h3 id="121">1.2.1</h3>

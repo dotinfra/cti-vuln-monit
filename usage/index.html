@@ -210,9 +210,30 @@ match", issue #36) from <code>alerts</code> by default and only counts them in
 values file overrides it with the real stack. It is rendered into a ConfigMap
 (<code>templates/configmap.yaml</code>) mounted at <code>/app/inventory.yaml</code> — <strong>changing it
 is a values edit + <code>helm upgrade</code>, no image rebuild</strong>.</p>
-<p>Asset fields: <code>name</code>, <code>kind</code> (runtime|package|appliance), <code>identifiers.keywords</code>
-(fallback matching), <code>version_ranges</code> (per-technology version window),
-<code>exposure</code> (internet-facing|http-service|internal), <code>criticality</code>, <code>owner</code>.</p>
+<p>Asset fields: <code>name</code>, <code>kind</code> (runtime|package|appliance), <code>identifiers</code>
+(<code>cpe</code> / <code>purl</code> for confirmed matching, <code>keywords</code> as fallback, optional
+<code>versions</code> for exact deployed versions), <code>version_ranges</code> (per-technology
+version window), <code>exposure</code> (internet-facing|http-service|internal),
+<code>criticality</code>, <code>owner</code>.</p>
+<p><strong>Alerts only fire on confirmed matches.</strong> A match is <code>confirmed</code> when the
+asset declares an <code>identifiers.cpe</code> whose vendor/product matches one of the
+CVE's affected products (NVD CPE configurations or cveawg
+<code>containers.cna.affected</code>, stored in <code>tags.affected</code>) and whose version
+window overlaps the affected bounds. Keyword-only hits stay <code>low</code>-confidence
+candidates: persisted as Match rows and counted in <code>unconfirmed_candidates</code>,
+but never alerted (issue #36). An inventory without any <code>cpe</code> therefore never
+raises alerts — declare at least one CPE per asset:</p>
+<pre><code class="language-yaml">  - name: kubernetes
+    kind: runtime
+    identifiers:
+      keywords: [kubernetes, k8s]
+      cpe: [&quot;cpe:2.3:a:kubernetes:kube-apiserver:*:*:*:*:*:*:*:*&quot;]
+    version_ranges:
+      kube-apiserver: &quot;==1.35.10&quot;  # key = CPE product name, not the asset name
+    exposure: internet-facing
+    criticality: high
+    owner: dotinfra
+</code></pre>
 <p><code>version_ranges</code> is matched at <strong>patch precision</strong> (SemVer versions, parsed as
 PEP 440 specifiers): pin the exact deployed version when it is known —
 <code>php: "==8.5.13"</code> — or keep a window (<code>nextcloud: "&gt;=35.0,&lt;36"</code>). The matching
