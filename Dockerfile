@@ -10,8 +10,8 @@ ENV PATH="/usr/local/bin:$PATH" \
     LANG=C.UTF-8 \
     UV_LINK_MODE=copy
 
-ENV PYTHON_VERSION=3.15.2 \
-    PYTHON_SHA256=8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de
+ENV PYTHON_VERSION=3.15.3 \
+    PYTHON_SHA256=56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8
 
 RUN set -eux; \
     apt-get update; \
