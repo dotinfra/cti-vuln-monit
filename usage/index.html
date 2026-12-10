@@ -228,8 +228,13 @@ MCP client configuration:</p>
 <code>list_sources()</code>, <code>get_connector_log(source, max_lines=200)</code>,
 <code>reload_inventory()</code>, <code>test_notifications()</code>
 (sends one test SMS + one test email, returns per-channel results).
-<code>list_sources()</code> / <code>get_connector_log()</code> inspect the ingestion connectors and
-their captured logs on the bucket (<code>logs/&lt;source&gt;.log</code>).</p>
+<code>list_sources()</code> / <code>get_connector_log()</code> inspect the ingestion connectors:
+<code>list_sources()</code> reports per source the last state update, the timestamps of
+the last completed (<code>last_run_ok</code>) and last failed (<code>last_run_failed</code>) pipeline
+run (persisted in <code>connector_state</code> as <code>&lt;source&gt;_last_run_ok</code> /
+<code>&lt;source&gt;_last_run_failed</code>), and whether a captured log file exists on the
+bucket (<code>log_available</code>); <code>get_connector_log()</code> reads <code>logs/&lt;source&gt;.log</code>
+(written only when the connector logged something during the run).</p>
 <p>To acknowledge an alert: <code>POST /v1/alerts/{id}/ack</code> with the bearer token
 (optional body <code>{"by": "nicolas"}</code>), or the MCP <code>acknowledge_alert</code> tool.
 An acknowledged alert stays in history but is flagged (<code>acknowledged=true</code>
