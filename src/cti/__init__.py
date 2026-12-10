@@ -1,3 +1,3 @@
 """cti-vuln-monit: cyber threat intelligence and vulnerability monitoring."""
 
-__version__ = "1.3.0"
+__version__ = "1.3.1"

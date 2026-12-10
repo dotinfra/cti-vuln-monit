@@ -27,15 +27,15 @@ DEFAULT_LOOKBACK_HOURS = 48
 # endpoint does not return per-commit files: each new commit must be fetched
 # individually, so the list pages, commit and CVE detail counts are all
 # capped to keep the cycle bounded (and inside the GitHub rate limit, which
-# is 60 requests/hour anonymous, 5000 with a token). When a cap truncates
-# the backlog, the cursor only advances over the processed commits and the
-# next run resumes right after them. The lookback window is a safety net for
-# the first run or after a state loss (a gap longer than the window is
-# covered by NVD anyway).
+# is 60 requests/hour anonymous, 5000 with a token: 300 commit details per
+# 30-min cycle is ~600 req/h). When a cap truncates the backlog, the cursor
+# only advances over the processed commits and the next run resumes right
+# after them. The lookback window is a safety net for the first run or after
+# a state loss (a gap longer than the window is covered by NVD anyway).
 COMMITS_PER_PAGE = 100
-MAX_LIST_PAGES = 10
-MAX_COMMITS_PER_CYCLE = 100
-MAX_CVE_DETAILS = 200
+MAX_LIST_PAGES = 30
+MAX_COMMITS_PER_CYCLE = 300
+MAX_CVE_DETAILS = 600
 MAX_FOCUSED_CVES = 50
 
 
@@ -69,7 +69,8 @@ class CveOrgConnector(Connector):
         Focused mode (cves given) fetches those specific CVE records directly.
         """
         if cves:
-            return self._fetch_cves(cves[:MAX_FOCUSED_CVES])
+            records, _failed = self._fetch_cves(cves[:MAX_FOCUSED_CVES])
+            return records
 
         since = github_timestamp(datetime.now(UTC) - self._lookback)
         new_shas = self._list_new_commit_shas(since)
@@ -79,10 +80,20 @@ class CveOrgConnector(Connector):
             return []
         # Oldest first so the cursor advances monotonically even when a cap
         # truncates the backlog.
-        cve_ids, last_processed = self._collect_cve_ids(list(reversed(new_shas)))
-        if last_processed:
-            self.cursor = last_processed
-        return self._fetch_cves(cve_ids)
+        batches = self._collect_cve_batches(list(reversed(new_shas)))
+        all_ids = [cve_id for _sha, ids in batches for cve_id in ids]
+        records, failed = self._fetch_cves(all_ids)
+        # The cursor only advances over commits whose CVE details were all
+        # fetched: a commit with a failed detail (cveawg rate limit, transient
+        # 5xx) is retried on the next run instead of being silently skipped.
+        last_ok = None
+        for sha, ids in batches:
+            if any(cve_id in failed for cve_id in ids):
+                break
+            last_ok = sha
+        if last_ok:
+            self.cursor = last_ok
+        return records
 
     def _list_new_commit_shas(self, since: str) -> list[str] | None:
         """SHAs of commits newer than the persisted cursor, most recent first.
@@ -119,19 +130,20 @@ class CveOrgConnector(Connector):
                 break
         return new_shas
 
-    def _collect_cve_ids(self, shas_oldest_first: list[str]) -> tuple[list[str], str | None]:
+    def _collect_cve_batches(self, shas_oldest_first: list[str]) -> list[tuple[str, list[str]]]:
         """Resolve each commit's changed files to CVE ids (deduplicated, capped).
 
-        Returns (cve_ids, last_processed_sha). Stops at the commit cap, the
-        CVE cap, or the first commit whose detail fetch fails: the cursor is
-        never advanced past an unprocessed commit, so the next run retries it.
+        Returns [(sha, cve_ids)] in oldest-first order. Stops at the commit
+        cap, the CVE cap, or the first commit whose detail fetch fails: the
+        cursor is never advanced past an unprocessed commit, so the next run
+        retries it.
         """
-        cve_ids: list[str] = []
+        batches: list[tuple[str, list[str]]] = []
         seen: set[str] = set()
         processed = 0
-        last_processed: str | None = None
+        total = 0
         for sha in shas_oldest_first:
-            if processed >= MAX_COMMITS_PER_CYCLE or len(cve_ids) >= MAX_CVE_DETAILS:
+            if processed >= MAX_COMMITS_PER_CYCLE or total >= MAX_CVE_DETAILS:
                 break
             try:
                 detail = self._client.get(
@@ -144,7 +156,7 @@ class CveOrgConnector(Connector):
                 logger.warning("cveorg commit %s returned %s", sha, detail.status_code)
                 break
             processed += 1
-            last_processed = sha
+            ids: list[str] = []
             for file in detail.json().get("files", []) or []:
                 path = file.get("filename", "")
                 if not path.startswith("cves/") or not path.endswith(".json"):
@@ -152,13 +164,19 @@ class CveOrgConnector(Connector):
                 cve_id = path.split("/")[-1].replace(".json", "").upper()
                 if cve_id.startswith("CVE-") and cve_id not in seen:
                     seen.add(cve_id)
-                    cve_ids.append(cve_id)
-                    if len(cve_ids) >= MAX_CVE_DETAILS:
+                    ids.append(cve_id)
+                    total += 1
+                    if total >= MAX_CVE_DETAILS:
                         break
-        return cve_ids, last_processed
+            batches.append((sha, ids))
+        return batches
 
-    def _fetch_cves(self, cve_ids: list[str]) -> list[RawRecord]:
+    def _fetch_cves(self, cve_ids: list[str]) -> tuple[list[RawRecord], set[str]]:
+        """Fetch CVE detail records from cveawg. Returns (records, failed_ids):
+        a non-200 or exception is logged and reported as failed so the caller
+        does not advance the cursor past the commit that referenced it."""
         records: list[RawRecord] = []
+        failed: set[str] = set()
         for cve_id in cve_ids:
             url = CVE_DETAIL_URL.format(cve_id=cve_id)
             try:
@@ -167,6 +185,10 @@ class CveOrgConnector(Connector):
                     records.append(
                         RawRecord(source="cveorg", external_id=cve_id, payload=response.json())
                     )
+                else:
+                    logger.warning("cveorg fetch %s returned %s", cve_id, response.status_code)
+                    failed.add(cve_id)
             except Exception as exc:
                 logger.warning("cveorg fetch %s failed: %s", cve_id, exc)
-        return records
+                failed.add(cve_id)
+        return records, failed
