@@ -7,7 +7,7 @@ name = "cti-vuln-monit"
 # Single source of truth for the app version: src/cti/__init__.py (__version__),
 # read here as a dynamic version. Chart/image version lives in Chart.yaml.
 dynamic = ["version"]
-description = "Cyber threat intelligence and vulnerability monitoring (CVE / KEV / EPSS / OSV / CERT-FR / GHSA / CVE.org)"
+description = "Cyber threat intelligence and vulnerability monitoring (CVE / KEV / EPSS / OSV / CERT-FR / GHSA / CVE.org / Ubuntu)"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [

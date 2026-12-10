@@ -377,6 +377,105 @@ def _cveorg(session: Session, record) -> list[Vulnerability]:
     return [vuln]
 
 
+# Ubuntu source packages mapping to the linux_kernel CPE (kernel CVEs match
+# inventory assets declaring cpe:2.3:o:linux:linux_kernel).
+UBUNTU_KERNEL_PACKAGES = {"linux", "linux-signed", "linux-meta"}
+
+# Ubuntu tracker statuses meaning "affected, no fix published yet" (or fix
+# deferred): treated as all_versions so the conservative matcher keeps the alert.
+UBUNTU_AFFECTED_STATUSES = {"needed", "active", "needs-triage", "deferred"}
+# Statuses meaning "not concerned": no affected entry is emitted.
+UBUNTU_IGNORED_STATUSES = {"not-affected", "ignored"}
+
+
+def _ubuntu_affected(payload: dict, release: str) -> list[dict]:
+    """Convert the Ubuntu tracker packages/statuses of one release into the
+    NVD-like tags["affected"] shape used by the matcher. A "released" status
+    carries the fixed package version in its description -> versionEndExcluding."""
+    out: list[dict] = []
+    for pkg in payload.get("packages", []) or []:
+        name = pkg.get("name", "")
+        if not name:
+            continue
+        for status in pkg.get("statuses", []) or []:
+            if status.get("release_codename") != release:
+                continue
+            state = status.get("status", "")
+            if state in UBUNTU_IGNORED_STATUSES:
+                continue
+            entry: dict = {"vendor": "canonical", "product": name}
+            if state == "released":
+                fixed = (status.get("description") or "").strip()
+                if fixed:
+                    entry["ranges"] = [{"versionEndExcluding": fixed}]
+                else:
+                    entry["all_versions"] = True  # fixed, version unknown: keep alert
+            elif state in UBUNTU_AFFECTED_STATUSES:
+                entry["all_versions"] = True
+            else:
+                continue
+            out.append(entry)
+            if name in UBUNTU_KERNEL_PACKAGES:
+                kernel_entry = {"vendor": "linux", "product": "linux_kernel"}
+                kernel_entry.update(
+                    {k: v for k, v in entry.items() if k not in ("vendor", "product")}
+                )
+                out.append(kernel_entry)
+    return out
+
+
+def _ubuntu(session: Session, record) -> list[Vulnerability]:
+    """Normalize an Ubuntu CVE tracker record (ubuntu.com/security/cves/<id>.json)."""
+    from ..config import get_settings
+
+    release = get_settings().ubuntu_release
+    payload = record.payload
+    vuln = get_or_create_vulnerability(session, record.external_id.upper())
+    description = payload.get("description") or ""
+    if description:
+        vuln.description = description
+        vuln.title = vuln.title or description[:200]
+    score = payload.get("cvss3") or 0.0
+    vector = (
+        ((payload.get("impact") or {}).get("baseMetricV3") or {}).get("cvssV3", {}) or {}
+    ).get("vectorString", "")
+    if score:
+        _merge_cvss(vuln, float(score), vector)
+    published = _dt(payload.get("published"))
+    if published and (vuln.published_at is None or published < vuln.published_at):
+        vuln.published_at = published
+    modified = _dt(payload.get("updated_at"))
+    if modified and (vuln.updated_at is None or modified > vuln.updated_at):
+        vuln.updated_at = modified
+    if is_http_exploitable(f"{vuln.title} {vuln.description}"):
+        vuln.http_exploitable = True
+    affected = _ubuntu_affected(payload, release)
+    if affected or payload.get("priority"):
+        tags = dict(vuln.tags or {})
+        existing = tags.get("affected") or []
+        seen = {(e.get("vendor"), e.get("product")) for e in existing}
+        tags["affected"] = existing + [
+            e for e in affected if (e.get("vendor"), e.get("product")) not in seen
+        ]
+        tags["ubuntu"] = {
+            "release": release,
+            "priority": payload.get("priority"),
+            "status": payload.get("status"),
+            "packages": [
+                {
+                    "name": p.get("name"),
+                    "statuses": [
+                        s for s in (p.get("statuses") or []) if s.get("release_codename") == release
+                    ],
+                }
+                for p in payload.get("packages", []) or []
+                if any(s.get("release_codename") == release for s in (p.get("statuses") or []))
+            ],
+        }
+        vuln.tags = tags
+    return [vuln]
+
+
 def upsert_vulnerability(session: Session, record) -> list[Vulnerability]:
     """Normalize one raw record into the canonical model. Returns affected vulnerabilities."""
     handler = {
@@ -387,6 +486,7 @@ def upsert_vulnerability(session: Session, record) -> list[Vulnerability]:
         "certfr": lambda: _certfr(session, record),
         "ghsa": lambda: _ghsa(session, record),
         "cveorg": lambda: _cveorg(session, record),
+        "ubuntu": lambda: _ubuntu(session, record),
     }.get(record.source)
     vulns = handler() if handler else []
     session.flush()

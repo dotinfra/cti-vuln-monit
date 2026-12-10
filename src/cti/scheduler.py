@@ -26,6 +26,7 @@ from .connectors.kev import sync_check as kev_sync_check
 from .connectors.logs import ListHandler, connector_logger_name, upload_connector_log
 from .connectors.nvd import NvdConnector
 from .connectors.osv import OsvConnector
+from .connectors.ubuntu import UbuntuConnector
 from .db import get_engine, init_db, make_session_factory, write_lock
 from .db.models import Asset, ConnectorState, Match, Vulnerability
 from .metrics import INGESTION_SOURCES, flush_metrics, get_metrics
@@ -312,6 +313,7 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
             "ghsa": GhsaConnector(client, token=settings.github_token),
             "cveorg": CveOrgConnector(client, token=settings.github_token),
             "epss": EpssConnector(client),
+            "ubuntu": UbuntuConnector(client, release=settings.ubuntu_release),
         }
         # Restore the persisted HTTP validators (ETag / Last-Modified) so the
         # stable-URL connectors can send conditional requests (304 = skip),
@@ -323,7 +325,7 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
             if cursor:
                 connector.cursor = cursor
         seen: dict[str, Vulnerability] = {}
-        for name in ("nvd", "kev", "osv", "certfr", "ghsa", "cveorg"):
+        for name in ("nvd", "kev", "osv", "certfr", "ghsa", "cveorg", "ubuntu"):
             if name not in wanted:
                 continue
             fetch_started = time.perf_counter()
@@ -489,9 +491,9 @@ def build_scheduler(settings: Settings | None = None):
         coalesce=True,
     )
     scheduler.add_job(
-        lambda: run_pipeline_once(settings, sources=["nvd", "kev", "ghsa", "cveorg"]),
+        lambda: run_pipeline_once(settings, sources=["nvd", "kev", "ghsa", "cveorg", "ubuntu"]),
         IntervalTrigger(minutes=settings.poll_nvd_minutes),
-        id="nvd-kev-ghsa-cveorg",
+        id="nvd-kev-ghsa-cveorg-ubuntu",
         max_instances=1,
         coalesce=True,
     )

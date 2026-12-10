@@ -31,7 +31,7 @@ def main() -> None:
     run_parser.add_argument(
         "--sources",
         nargs="*",
-        choices=["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg"],
+        choices=["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg", "ubuntu"],
     )
     sub.add_parser("snapshot", help="snapshot SQLite to Object Storage")
     sub.add_parser("digest", help="send the pending daily digest")
@@ -48,7 +48,9 @@ def main() -> None:
         help="bundle completed months of the Tier C archive into cold tar.zst objects",
     )
     cons_parser.add_argument(
-        "--sources", nargs="*", choices=["nvd", "kev", "osv", "certfr", "epss"]
+        "--sources",
+        nargs="*",
+        choices=["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg", "ubuntu"],
     )
     cons_parser.add_argument(
         "--month", help="consolidate only this completed month (YYYY-MM), all sources"

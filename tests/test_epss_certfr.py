@@ -350,7 +350,7 @@ def test_scheduler_jobs_handle_missed_runs():
     jobs = {job.id: job for job in scheduler.get_jobs()}
     assert set(jobs) == {
         "certfr",
-        "nvd-kev-ghsa-cveorg",
+        "nvd-kev-ghsa-cveorg-ubuntu",
         "osv",
         "epss",
         "digest",
