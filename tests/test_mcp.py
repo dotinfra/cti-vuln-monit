@@ -196,7 +196,7 @@ def test_mcp_list_sources(client):
 
     payload = _json.loads(result["content"][0]["text"])
     names = [s["source"] for s in payload["sources"]]
-    assert names == ["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg"]
+    assert names == ["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg", "ubuntu"]
     assert all("log_available" in s for s in payload["sources"])
     # last run timestamps (connector_state <source>_last_run_ok / _last_run_failed)
     assert all("last_run_ok" in s and "last_run_failed" in s for s in payload["sources"])

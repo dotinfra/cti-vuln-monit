@@ -258,7 +258,7 @@ flowchart LR
 | Component | Technology | Responsibility |
 |---|---|---|
 | Deployment (1 replica) | Python, Uvicorn + APScheduler in one pod | Hosts API, scheduler, and webhook receiver; single process avoids multi-writer SQLite |
-| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records; return raw source records |
+| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE tracker (ubuntu.com/security); return raw source records |
 | Normalizer | Pure functions | Map source records to canonical model; dedup by CVE ID and GHSA alias; archive raw payloads to Object Storage |
 | Storage | SQLite (WAL mode) on a PVC (RWO), SQLAlchemy, Alembic | Canonical vulnerability model, inventory cache, matches, alerts, notifications, AI analyses |
 | Object Storage client | S3-compatible client (boto3 or scaleway SDK) | Raw record archive (JSONL), daily DB snapshots; bucket in the Paris region; Glacier lifecycle after 90 days |
@@ -414,7 +414,7 @@ Scheduler jobs and cadences (APScheduler, `build_scheduler` in `src/cti/schedule
 | Job id | Sources / task | Trigger | Setting |
 |---|---|---|---|
 | `certfr` | CERT-FR | every `CTI_POLL_CERTFR_MINUTES` (default 15 min) | `poll_certfr_minutes` |
-| `nvd-kev-ghsa-cveorg` | NVD, CISA KEV, GHSA, CVE.org | every `CTI_POLL_NVD_MINUTES` (default 30 min) | `poll_nvd_minutes` |
+| `nvd-kev-ghsa-cveorg-ubuntu` | NVD, CISA KEV, GHSA, CVE.org, Ubuntu tracker | every `CTI_POLL_NVD_MINUTES` (default 30 min) | `poll_nvd_minutes` |
 | `osv` | OSV.dev | every `CTI_POLL_OSV_MINUTES` (default 120 min) | `poll_osv_minutes` |
 | `epss` | FIRST EPSS | cron 04:15 | — |
 | `digest` | daily notification digest | cron 08:00 | — |
@@ -596,7 +596,7 @@ cti-vuln-monit/
     versioning.py      # dev tooling: keep pyproject/__init__/Chart.yaml/architecture.md versions aligned (checked by bump-version --check)
     config.py          # pydantic-settings
     db/                # __init__.py (engine, SQLite WAL pragmas), models.py
-    connectors/        # base.py, nvd.py, kev.py, epss.py, osv.py, certfr.py
+    connectors/        # base.py, nvd.py, kev.py, epss.py, osv.py, certfr.py, ghsa.py, cveorg.py, ubuntu.py
     pipeline/          # normalize.py, match.py, priority.py
     analyzer/          # mistral.py, prompts.py, budget.py, cache.py
     notify/            # dispatcher.py, email.py, sms.py

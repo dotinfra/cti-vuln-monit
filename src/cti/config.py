@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # 60 requests/hour anonymous to 5000 with a token
     github_token: str | None = None
 
+    # Ubuntu release codename polled in the Ubuntu CVE tracker
+    # (ubuntu.com/security/cves.json?version=<codename>)
+    ubuntu_release: str = "resolute"
+
     # Webhooks (FR-9)
     webhook_secret: str = "change-me"
     webhook_secret_previous: str | None = None

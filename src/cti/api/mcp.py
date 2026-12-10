@@ -219,7 +219,7 @@ def build_mcp_app(session_factory, settings) -> Any | None:
 
     @mcp.tool()
     def list_sources() -> dict:
-        """List the ingestion sources/connectors (nvd, kev, osv, certfr, epss,
+        """List the ingestion sources/connectors (nvd, kev, osv, certfr, epss, ubuntu,
         ghsa, cveorg) with their last persisted state update, the timestamps of
         their last completed (last_run_ok) and last failed (last_run_failed)
         pipeline run (connector_state <source>_last_run_ok / _last_run_failed),

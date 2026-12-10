@@ -341,7 +341,7 @@ def record_db_gauges(registry: MetricsRegistry, session_factory) -> None:
 # (cti_vulnerabilities_total, cti_alerts{priority,kind}, cti_candidates,
 # cti_version_info) are exempt: record_db_gauges re-creates them at 0 before each
 # GET /metrics render and each Cockpit push.
-INGESTION_SOURCES = ("nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg")
+INGESTION_SOURCES = ("nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg", "ubuntu")
 PRIORITIES = ("P0", "P1", "P2", "P3")
 WEBHOOK_RESULTS = ("accepted", "missing_headers", "stale_timestamp", "invalid_signature")
 NOTIFICATION_CHANNELS = ("sms", "email", "sms_enriched", "email_enriched", "digest")
