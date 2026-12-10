@@ -56,6 +56,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#3-mcp-server-ask-your-ai-assistant-is-my-stack-affected">3. MCP server (ask your AI assistant "is my stack affected?")</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#3b-graphql-api">3b. GraphQL API</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#4-inventory-tier-a">4. Inventory (Tier A)</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5-webhooks-push-findings-from-a-scanner">5. Webhooks (push findings from a scanner)</a>
@@ -266,6 +268,33 @@ escalates.</p>
 match", issue #36) from <code>alerts</code> by default and only counts them in
 <code>unconfirmed_candidates</code>; pass <code>confirmed_only=false</code> to list them as
 <code>kind="candidate"</code> entries.</p>
+<h2 id="3b-graphql-api">3b. GraphQL API</h2>
+<p>Mounted at <code>/graphql</code> (POST for queries/mutations, GET serves GraphiQL).
+<strong>Everything requires the bearer token</strong> — only <code>GET /v1/health</code> (REST) stays
+public. Introspection is enabled (<code>{ __schema { ... } }</code> works).</p>
+<p>Same data as REST/MCP/CLI (shared <code>cti.queries</code>), same conventions adapted to
+GraphQL: collections take <code>limit</code>/<code>offset</code> args, filters as arguments
+(<code>alerts(priority, asset, confirmedOnly, acknowledged)</code>), and errors use the
+GraphQL shape <code>{"errors": [{"message", "extensions": {"code", "http"}}]}</code>
+with a uniform <code>code</code> (<code>NOT_FOUND</code>, <code>UNAVAILABLE</code>, <code>UPSTREAM_ERROR</code>).</p>
+<pre><code class="language-bash"># introspect the schema
+curl -s -X POST -H &quot;Authorization: Bearer $TOKEN&quot; -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;query&quot;: &quot;{ __schema { queryType { name } mutationType { name } } }&quot;}' &quot;$BASE/graphql&quot;
+
+# read
+curl -s -X POST -H &quot;Authorization: Bearer $TOKEN&quot; -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;query&quot;: &quot;{ assets { name matches } alerts(limit: 20) { id priority cveId asset acknowledgedBy } }&quot;}' \
+  &quot;$BASE/graphql&quot;
+
+# mutations (same actions as REST)
+curl -s -X POST -H &quot;Authorization: Bearer $TOKEN&quot; -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;query&quot;: &quot;mutation { ackAlert(id: 42, by: \&quot;nicolas\&quot;) { id acknowledgedBy } }&quot;}' &quot;$BASE/graphql&quot;
+</code></pre>
+<p>Query fields: <code>version</code>, <code>assets(limit, offset)</code>, <code>asset(name)</code>,
+<code>alerts(priority, asset, confirmedOnly, acknowledged, limit, offset)</code>,
+<code>alert(id)</code>, <code>vulnerabilities(cveId, kev, asset, priority, limit, offset)</code>,
+<code>sources</code>. Mutations: <code>ackAlert(id, by)</code>, <code>reloadInventory</code>, <code>snapshot</code>,
+<code>testNotifications</code>.</p>
 <h2 id="4-inventory-tier-a">4. Inventory (Tier A)</h2>
 <p>The inventory is the <code>tierA.inventory</code> block of the Helm values:
 <code>values.yaml</code> holds a demo (web-01 PHP / api-01 Go), your private environment

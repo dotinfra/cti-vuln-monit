@@ -644,6 +644,15 @@ stays Prometheus text (observability, outside HAL).</p>
 <li>reload_inventory: administrative reload (scoped re-correlation, same as the REST endpoint)</li>
 <li>test_notifications: send one test SMS and one test email (same smoke test as POST /v1/admin/test-notifications)</li>
 </ul>
+<p>GraphQL (mounted at <code>/graphql</code>, strawberry): same data and bearer token as
+REST/MCP/CLI — <strong>every GraphQL route requires the token</strong> (only <code>GET /v1/health</code>
+stays public), introspection enabled, GraphiQL served on GET. Queries: <code>version</code>,
+<code>assets</code>, <code>asset(name)</code>, <code>alerts(...)</code>, <code>alert(id)</code>, <code>vulnerabilities(...)</code>,
+<code>sources</code>; mutations: <code>ackAlert</code>, <code>reloadInventory</code>, <code>snapshot</code>,
+<code>testNotifications</code>. Collections take <code>limit</code>/<code>offset</code>; errors use the GraphQL
+shape with a uniform <code>extensions.code</code> (<code>NOT_FOUND</code>, <code>UNAVAILABLE</code>,
+<code>UPSTREAM_ERROR</code>). Schema in <code>src/cti/api/graphql.py</code>, mounted in
+<code>create_app</code> with <code>Depends(require_token)</code>.</p>
 <h2 id="10-webhook-contract">10. Webhook contract</h2>
 <ul>
 <li>Endpoint: POST /v1/webhooks/{source}. Auth: HMAC-SHA256 signature header over the raw body; shared secret per source; replay window of 5 minutes on timestamp.</li>
