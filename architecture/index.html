@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#140">1.4.0</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#131">1.3.1</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#130">1.3.0</a>
@@ -210,6 +212,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="140">1.4.0</h3>
+<p>Alert acknowledgment + AI false-positive filter. <code>alerts</code> gains <code>acknowledged_at</code> / <code>acknowledged_by</code> (additive columns, auto-migrated on existing databases); new <code>POST /v1/alerts/{alert_id}/ack</code> (bearer token, optional <code>{"by": "..."}</code> body) and MCP <code>acknowledge_alert(alert_id, by="")</code>; <code>GET /v1/alerts</code> exposes the ack state and an <code>acknowledged=true|false</code> filter. An acknowledged alert stays active and in history but is never re-notified at the same or lower priority — an escalation still supersedes it and notifies (FR-6). On the triage side, a confident (<code>confidence &gt;= 0.8</code>) <code>relevant=false</code> verdict from the AI analyzer now downgrades a would-be P2 confirmed match to P3: the active alert is self-superseded (history kept), no new alert is created, nothing is notified (metric <code>cti_ai_false_positives_total{asset}</code>); KEV/CERT-FR and all P1 signals are never downgraded. The verdict is content-hash cached, so a re-ingested CVE keeps its downgrade.</p>
 <h3 id="131">1.3.1</h3>
 <p>cveorg fixes (regression CVE-2026-124275, missed during the 2026-12-09 pod outage) + backlog caps + inventory docs: <code>_cveorg</code> now parses the real cveawg payload (CVE Record v5: <code>cveMetadata</code> + <code>containers.cna</code>) instead of the legacy <code>{"cve": ...}</code> wrapper — cveorg-ingested CVEs used to land as empty shells (no title/description/CVSS/dates) and could never reach a confirmed match; <code>containers.cna.affected</code> is converted to <code>tags["affected"]</code> (same shape as the NVD CPE bounds) so CPE+version matching works, CVSS comes from the <code>cvssV3_1</code>/<code>cvssV4_0</code> metrics list. A failed cveawg detail fetch (non-200/exception) no longer advances the commit cursor past its commit: failed CVE ids are reported and retried on the next run instead of being silently dropped. Backlog caps raised to drain faster after an outage: <code>MAX_LIST_PAGES</code> 10→30, <code>MAX_COMMITS_PER_CYCLE</code> 100→300, <code>MAX_CVE_DETAILS</code> 200→600 (still inside the authenticated GitHub rate limit at the 30-min cadence). Docs: <code>usage.md</code> now states that alerts only fire on confirmed matches and shows a <code>identifiers.cpe</code> example (keyword-only hits stay candidates, issue #36); the demo inventory declares CPEs (php, go).</p>
 <h3 id="130">1.3.0</h3>
@@ -438,7 +442,7 @@ on a running instance. The version is configured in exactly two files:
 <li>source_records: id, source, external_id, raw_ref (object storage key), fetched_at, vulnerability_id (nullable).</li>
 <li>assets: id, name, kind, identifiers (json: cpe, purl, keywords), version_ranges (json), exposure, criticality, owner, active. Mirrors inventory.yaml on reload.</li>
 <li>matches: id, vulnerability_id, asset_id, confidence, matched_identifiers (json), created_at, updated_at.</li>
-<li>alerts: id, match_id, priority, reasons (json), created_at, superseded_by (nullable alert id, used on escalation).</li>
+<li>alerts: id, match_id, priority, kind, reasons (json), created_at, superseded_by (nullable alert id, used on escalation), acknowledged_at, acknowledged_by (nullable).</li>
 <li>notifications: id, alert_id, channel, status, provider_message_id, sent_at, error.</li>
 <li>ai_analyses: id, vulnerability_id, asset_id (nullable), kind, model, content_hash, verdict, confidence, summary, tokens_in, tokens_out, created_at.</li>
 <li>webhook_events: id, source, signature_valid (bool), payload_ref (object storage key), received_at, processed_at, ack_ms.</li>
@@ -507,10 +511,16 @@ webhooks are unaffected (graceful absence, section 6.4).</p>
         or (ai_analysis and ai_analysis.http_exploitable and ai_analysis.confidence &gt;= 0.8 and vuln.cvss_score &gt;= 8.0)
     ):
         return &quot;P1&quot;, [...]
+    if match.confirmed and ai_analysis and not ai_analysis.relevant and ai_analysis.confidence &gt;= 0.8:
+        # AI false-positive filter: a confident &quot;not relevant&quot; downgrades a
+        # would-be P2 to P3 (active alert self-superseded, nothing notified).
+        # KEV/CERT-FR and the P1 branches above are never downgraded.
+        return &quot;P3&quot;, [&quot;AI: not relevant for this asset&quot;]
     if match.confirmed:
         return &quot;P2&quot;, [&quot;confirmed match&quot;]
     return &quot;P3&quot;, [&quot;no inventory match&quot;]
 </code></pre>
+<p>Alert acknowledgment: <code>alerts.acknowledged_at</code> / <code>acknowledged_by</code> (additive columns, auto-migrated), set via <code>POST /v1/alerts/{id}/ack</code> (optional body <code>{"by": "..."}</code>) or MCP <code>acknowledge_alert</code>. An acknowledged alert stays active and in history, is exposed by the <code>acknowledged</code> filter on <code>GET /v1/alerts</code>, and is never re-notified at the same or lower priority; an escalation still supersedes it and notifies (FR-6).</p>
 <p>Issue #36: the P3 branch ("no inventory match") is no longer persisted as an
 alert. The Match row stays as an unconfirmed candidate and no alert exists
 until the match becomes confirmed (<code>persist_match</code> updates <code>confidence</code> on
@@ -586,7 +596,8 @@ excluded from exposure views and the digest by default.</p>
 <ul>
 <li>GET /v1/vulnerabilities — filters: cve_id, kev, http_exploitable, asset, priority, confirmed_only (issue #36, default true: asset/priority filters only consider confirmed matches/alerts), since, limit/offset</li>
 <li>GET /v1/assets — inventory listing with match counts, including <code>unconfirmed_candidates</code> per asset</li>
-<li>GET /v1/alerts — active alerts with <code>kind</code> (alert|candidate) and reasons; <code>confirmed_only</code> (issue #36, default true) excludes candidate alerts; <code>confirmed_only=false</code> lists them too</li>
+<li>GET /v1/alerts — active alerts with <code>kind</code> (alert|candidate), reasons and ack state; <code>confirmed_only</code> (issue #36, default true) excludes candidate alerts; <code>confirmed_only=false</code> lists them too; <code>acknowledged=true|false</code> filters on the ack flag</li>
+<li>POST /v1/alerts/{alert_id}/ack — acknowledge an active alert (body optional <code>{"by": "..."}</code>); 404 if no active alert with this id</li>
 <li>GET /v1/health, GET /v1/version — public (liveness + version report: app from <code>src/cti/__init__.py</code>, image = CTI_IMAGE_TAG = chart <code>.Chart.AppVersion</code>, chart = CTI_CHART_VERSION = <code>.Chart.Version</code>)</li>
 <li>GET /metrics — bearer token required since 0.22.1 (the metrics reveal internal posture: alert counts, versions, API routes); the Cockpit push is outbound and does not use it</li>
 <li>POST /v1/inventory/reload — reload inventory.yaml without restart and re-correlate the scoped CVEs (existing matches, last <code>CTI_REMATCH_WINDOW_DAYS</code> = 30 days, KEV/CERT-FR flagged; <code>0</code> = full), returning counts; scoped to stay inside the API gateway timeout on large DBs</li>
@@ -598,7 +609,8 @@ excluded from exposure views and the digest by default.</p>
 <li>get_version: app / image / chart versions of the running instance</li>
 <li>query_vulnerabilities: filter by CVE ID, asset name, priority, or recency; returns matches with priority reasons and AI summaries</li>
 <li>get_asset_exposure(asset_name, confirmed_only=true): known vulnerable packages/runtimes for an asset; issue #36 — unconfirmed keyword-only matches are excluded from <code>alerts</code> by default and only counted in <code>unconfirmed_candidates</code>; pass <code>confirmed_only=false</code> to list them as <code>kind="candidate"</code> entries</li>
-<li>get_alert_history: past alerts and notifications for an asset or CVE</li>
+<li>get_alert_history: past alerts and notifications for an asset or CVE (includes ack state)</li>
+<li>acknowledge_alert(alert_id, by=""): acknowledge an active alert (same as POST /v1/alerts/{id}/ack); the alert is never re-notified at the same or lower priority, an escalation still notifies</li>
 <li>reload_inventory: administrative reload (scoped re-correlation, same as the REST endpoint)</li>
 <li>test_notifications: send one test SMS and one test email (same smoke test as POST /v1/admin/test-notifications)</li>
 </ul>
