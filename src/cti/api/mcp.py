@@ -184,6 +184,66 @@ def build_mcp_app(session_factory, settings) -> Any | None:
         return result
 
     @mcp.tool()
+    def list_sources() -> dict:
+        """List the ingestion sources/connectors (nvd, kev, osv, certfr, epss,
+        ghsa, cveorg) with their last persisted state update and whether a
+        captured log file is available on the bucket (logs/<source>.log)."""
+        from ..connectors.logs import LOGS_PREFIX, connector_log_key
+        from ..db.models import ConnectorState
+        from ..metrics import INGESTION_SOURCES
+        from ..scheduler import cursor_state_key, http_state_key
+        from ..storage.object_storage import ObjectStorage
+
+        with session_factory() as session:
+            log_keys = set()
+            if settings.s3_access_key:
+                try:
+                    log_keys = set(ObjectStorage(settings).list_keys(f"{LOGS_PREFIX}/"))
+                except Exception:  # noqa: BLE001 - listing is best effort
+                    log_keys = set()
+            out = []
+            for name in INGESTION_SOURCES:
+                state = session.get(ConnectorState, http_state_key(name)) or session.get(
+                    ConnectorState, cursor_state_key(name)
+                )
+                out.append(
+                    {
+                        "source": name,
+                        "last_state_updated": str(state.updated_at) if state else None,
+                        "log_available": connector_log_key(name) in log_keys,
+                    }
+                )
+            return {"sources": out}
+
+    @mcp.tool()
+    def get_connector_log(source: str, max_lines: int = 200) -> dict:
+        """Read the captured log of one ingestion connector: logs/<source>.log
+        on the bucket, rewritten at each pipeline run. Returns the last
+        max_lines lines (default 200)."""
+        from ..connectors.logs import connector_log_key, read_connector_log
+        from ..metrics import INGESTION_SOURCES
+
+        name = source.strip().lower()
+        if name not in INGESTION_SOURCES:
+            return {"error": f"unknown source {source!r}", "sources": list(INGESTION_SOURCES)}
+        if not settings.s3_access_key:
+            return {"error": "object storage not configured (no CTI_S3_ACCESS_KEY)"}
+        try:
+            text = read_connector_log(settings, name)
+        except Exception:  # noqa: BLE001 - missing object = no log yet
+            return {
+                "error": f"no log stored for source {name!r} yet",
+                "key": connector_log_key(name),
+            }
+        lines = text.splitlines()
+        return {
+            "source": name,
+            "key": connector_log_key(name),
+            "total_lines": len(lines),
+            "lines": lines[-max(1, min(max_lines, 1000)) :],
+        }
+
+    @mcp.tool()
     def reload_inventory() -> dict:
         """Hot-reload the Tier A inventory and re-correlate all known CVEs (issue #29, FR-4).
 

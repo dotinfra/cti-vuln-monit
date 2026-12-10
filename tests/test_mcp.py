@@ -149,7 +149,7 @@ def test_mcp_with_token_initializes(client):
 # ------------------------------------------------------- five tools
 
 
-def test_mcp_lists_six_tools(client):
+def test_mcp_lists_eight_tools(client):
     test_client, _ = client
     headers = mcp_session(test_client)
     response = test_client.post(
@@ -162,11 +162,68 @@ def test_mcp_lists_six_tools(client):
     assert sorted(t["name"] for t in tools) == [
         "get_alert_history",
         "get_asset_exposure",
+        "get_connector_log",
         "get_version",
+        "list_sources",
         "query_vulnerabilities",
         "reload_inventory",
         "test_notifications",
     ]
+
+
+def _call_tool(test_client, headers, tool_id, name, arguments):
+    response = test_client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": tool_id,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+        headers=headers,
+        follow_redirects=True,
+    )
+    return parse_sse(response.text)["result"]
+
+
+def test_mcp_list_sources(client):
+    test_client, _ = client
+    headers = mcp_session(test_client)
+    result = _call_tool(test_client, headers, 20, "list_sources", {})
+    assert result["isError"] is False
+    import json as _json
+
+    payload = _json.loads(result["content"][0]["text"])
+    names = [s["source"] for s in payload["sources"]]
+    assert names == ["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg"]
+    assert all("log_available" in s for s in payload["sources"])
+
+
+def test_mcp_get_connector_log_unknown_source(client):
+    test_client, _ = client
+    headers = mcp_session(test_client)
+    result = _call_tool(test_client, headers, 21, "get_connector_log", {"source": "nope"})
+    assert result["isError"] is False
+    assert "unknown source" in result["content"][0]["text"]
+
+
+def test_mcp_get_connector_log_reads_bucket(client, monkeypatch):
+    test_client, app = client
+    app.state.settings.s3_access_key = "k"
+    app.state.settings.s3_secret_key = "s"
+    monkeypatch.setattr(
+        "cti.storage.object_storage.ObjectStorage.get_bytes",
+        lambda self, key: b"l1\nl2\nl3",
+    )
+    headers = mcp_session(test_client)
+    result = _call_tool(test_client, headers, 22, "get_connector_log", {"source": "ghsa"})
+    assert result["isError"] is False
+    import json as _json
+
+    payload = _json.loads(result["content"][0]["text"])
+    assert payload["source"] == "ghsa"
+    assert payload["key"] == "logs/ghsa.log"
+    assert payload["lines"] == ["l1", "l2", "l3"]
 
 
 def test_mcp_query_vulnerabilities(client):

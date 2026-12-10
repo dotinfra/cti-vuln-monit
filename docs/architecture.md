@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.3.0
+
+per-connector logs on the bucket + MCP access: each pipeline run captures the log records a connector emits during its fetch and uploads them as `logs/<source>.log` on Object Storage (one file per connector, overwritten each run; best effort, never blocks ingestion). New MCP tools: `list_sources()` (ingestion sources with last state update + log availability) and `get_connector_log(source, max_lines)` (tail of `logs/<source>.log`). New `src/cti/connectors/logs.py`, wired in the scheduler fetch loop.
+
+
 ### 1.2.1
 
 fixes: the GHSA `updated` date filter and the cvelistV5 `since` param are now sent as `YYYY-MM-DDTHH:MM:SSZ` (GitHub rejects microseconds with HTTP 422, which made every ghsa poll fail); the release workflow sets `create-storage-record: false` on `actions/attest` (the SBOM artifact lives in the docker job, so the org-level storage record always failed with a warning — the OCI attestation itself is still pushed to GHCR).
@@ -295,7 +300,14 @@ Claude Desktop / MCP client configuration example:
 }
 ```
 Exposed tools: `query_vulnerabilities`, `get_asset_exposure`,
-`get_alert_history`, `reload_inventory`.
+`get_alert_history`, `reload_inventory`, `list_sources`, `get_connector_log`.
+
+Each pipeline run captures the log records emitted by a connector while it
+fetches and stores them as one file per connector on the bucket
+(`logs/<source>.log`, overwritten each run; requires S3 credentials).
+`list_sources` returns the ingestion sources with their last persisted state
+update and whether a log file is available; `get_connector_log(source)`
+returns the tail of that file.
 
 When the `mcp` package is not installed (`pip install .` without the extra),
 the app starts normally and `/mcp` is simply absent — the REST API and

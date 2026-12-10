@@ -23,6 +23,7 @@ from .connectors.epss import EpssConnector
 from .connectors.ghsa import GhsaConnector
 from .connectors.kev import KevConnector
 from .connectors.kev import sync_check as kev_sync_check
+from .connectors.logs import ListHandler, connector_logger_name, upload_connector_log
 from .connectors.nvd import NvdConnector
 from .connectors.osv import OsvConnector
 from .db import get_engine, init_db, make_session_factory, write_lock
@@ -302,57 +303,66 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
             if name not in wanted:
                 continue
             fetch_started = time.perf_counter()
+            log_handler = ListHandler()
+            logging.getLogger(connector_logger_name(name)).addHandler(log_handler)
             try:
-                if name == "nvd":
-                    records, anchor = connectors[name].fetch(
-                        last_mod_since=_get_nvd_anchor(session)
-                    )
-                    not_modified = False
-                else:
-                    records = connectors[name].fetch()
-                    not_modified = records is None  # HTTP 304
-                    records = records or []
-            except Exception as exc:  # noqa: BLE001 - one source failing must not stop the others
-                # Skip the cycle: the anchor is not advanced, so the next run
-                # re-fetches the same window (idempotent ingestion, NFR-2).
-                metrics.inc_counter("cti_ingestion_failures_total", {"source": name})
-                logger.warning("%s fetch failed: %s", name, exc)
-                continue
-            if not_modified:
-                # Conditional request answered 304: payload unchanged, only a
-                # tiny response crossed the wire. Validators are kept as-is.
-                metrics.inc_counter("cti_ingestion_not_modified_total", {"source": name})
-            metrics.observe_histogram(
-                "cti_ingestion_fetch_duration_seconds",
-                time.perf_counter() - fetch_started,
-                {"source": name},
-            )
-            metrics.inc_counter("cti_ingestion_records_total", {"source": name}, len(records))
-            metrics.set_gauge(
-                "cti_source_last_success_timestamp_seconds", time.time(), {"source": name}
-            )
-            summary[name] = len(records)
-            if records and settings.s3_access_key:
-                # Tier C archive (issue #4): best effort, never blocks ingestion.
-                archive_records(records, settings, ObjectStorage(settings))
-            for record in records:
-                for vuln in upsert_vulnerability(session, record):
-                    seen[vuln.cve_id] = vuln
-            if name == "nvd" and anchor is not None:
-                _set_nvd_anchor(session, anchor)
-            if name == "kev" and not not_modified and _kev_sync_check_due(session):
-                # On 304 the feed ids are unknown; the check stays due and
-                # runs on the next non-304 fetch.
-                feed_ids = {r.external_id for r in records}
-                summary["kev_sync"] = kev_sync_check(session, feed_ids)
-                _record_kev_sync_check(session)
-            if connectors[name].http_state:
-                _set_json_state(session, http_state_key(name), connectors[name].http_state)
-            if connectors[name].cursor:
-                _set_json_state(
-                    session, cursor_state_key(name), {"cursor": connectors[name].cursor}
+                try:
+                    if name == "nvd":
+                        records, anchor = connectors[name].fetch(
+                            last_mod_since=_get_nvd_anchor(session)
+                        )
+                        not_modified = False
+                    else:
+                        records = connectors[name].fetch()
+                        not_modified = records is None  # HTTP 304
+                        records = records or []
+                except Exception as exc:  # noqa: BLE001 - one source failing must not stop the others
+                    # Skip the cycle: the anchor is not advanced, so the next run
+                    # re-fetches the same window (idempotent ingestion, NFR-2).
+                    metrics.inc_counter("cti_ingestion_failures_total", {"source": name})
+                    logger.warning("%s fetch failed: %s", name, exc)
+                    continue
+                if not_modified:
+                    # Conditional request answered 304: payload unchanged, only a
+                    # tiny response crossed the wire. Validators are kept as-is.
+                    metrics.inc_counter("cti_ingestion_not_modified_total", {"source": name})
+                metrics.observe_histogram(
+                    "cti_ingestion_fetch_duration_seconds",
+                    time.perf_counter() - fetch_started,
+                    {"source": name},
                 )
-            session.commit()
+                metrics.inc_counter("cti_ingestion_records_total", {"source": name}, len(records))
+                metrics.set_gauge(
+                    "cti_source_last_success_timestamp_seconds", time.time(), {"source": name}
+                )
+                summary[name] = len(records)
+                if records and settings.s3_access_key:
+                    # Tier C archive (issue #4): best effort, never blocks ingestion.
+                    archive_records(records, settings, ObjectStorage(settings))
+                for record in records:
+                    for vuln in upsert_vulnerability(session, record):
+                        seen[vuln.cve_id] = vuln
+                if name == "nvd" and anchor is not None:
+                    _set_nvd_anchor(session, anchor)
+                if name == "kev" and not not_modified and _kev_sync_check_due(session):
+                    # On 304 the feed ids are unknown; the check stays due and
+                    # runs on the next non-304 fetch.
+                    feed_ids = {r.external_id for r in records}
+                    summary["kev_sync"] = kev_sync_check(session, feed_ids)
+                    _record_kev_sync_check(session)
+                if connectors[name].http_state:
+                    _set_json_state(session, http_state_key(name), connectors[name].http_state)
+                if connectors[name].cursor:
+                    _set_json_state(
+                        session, cursor_state_key(name), {"cursor": connectors[name].cursor}
+                    )
+                session.commit()
+            finally:
+                # Capture the connector's own logs for this run and store one
+                # file per connector on the bucket (logs/<source>.log).
+                logging.getLogger(connector_logger_name(name)).removeHandler(log_handler)
+                if log_handler.lines:
+                    upload_connector_log(settings, name, log_handler.lines)
         if "epss" in wanted:
             cve_ids = list(seen.keys())
             if not cve_ids:
