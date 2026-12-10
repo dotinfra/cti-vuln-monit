@@ -481,7 +481,8 @@ empty disables the check, for local testing only).</p>
 }
 </code></pre>
 <p>Exposed tools: <code>query_vulnerabilities</code>, <code>get_asset_exposure</code>,
-<code>get_alert_history</code>, <code>reload_inventory</code>, <code>list_sources</code>, <code>get_connector_log</code>.</p>
+<code>get_alert_history</code>, <code>reload_inventory</code>, <code>list_sources</code>, <code>get_connector_log</code>,
+<code>list_assets</code>, <code>list_alerts</code>, <code>get_alert</code>.</p>
 <p>Each pipeline run captures the log records emitted by a connector while it
 fetches and stores them as one file per connector on the bucket
 (<code>logs/&lt;source&gt;.log</code>, overwritten each run; requires S3 credentials).
@@ -920,6 +921,7 @@ excluded from exposure views and the digest by default.</p>
   docs/                # prd.md, architecture.md
   src/cti/
     __main__.py        # CLI: serve | run [--sources] | digest | snapshot | rebuild | archive-consolidate | bump-version [--check] | reload-inventory [--window-days N] (alias: rematch) | ack
+    | assets | alerts | alert
     versioning.py      # dev tooling: keep pyproject/__init__/Chart.yaml/architecture.md versions aligned (checked by bump-version --check)
     config.py          # pydantic-settings
     db/                # __init__.py (engine, SQLite WAL pragmas), models.py
