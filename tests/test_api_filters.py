@@ -316,14 +316,21 @@ def test_alerts_pagination(client, seeded):
     assert len(items(response, "alerts")) == 2
 
 
-def test_version_endpoint(client):
-    # Unauthenticated like /v1/health; no CTI_IMAGE_TAG/CTI_CHART_VERSION in tests.
-    response = client.get("/v1/version")
+def test_version_endpoint_requires_token(client):
+    assert client.get("/v1/version").status_code == 401
+    # no CTI_IMAGE_TAG/CTI_CHART_VERSION in tests
+    response = client.get("/v1/version", headers=AUTH)
     assert response.status_code == 200
     body = response.json()
     assert body["app"] == __version__
     assert body["image"] == "unknown"
     assert body["chart"] == "unknown"
+
+
+def test_docs_and_openapi_require_token(client):
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=AUTH).status_code == 200
 
 
 def test_metrics_requires_token(client):

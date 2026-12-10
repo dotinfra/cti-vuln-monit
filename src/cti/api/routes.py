@@ -88,9 +88,15 @@ def health(request: Request) -> HALResponse:
     )
 
 
-@router.get("/v1/version")
+@router.get("/v1/version", dependencies=[Depends(require_token)])
 def version(request: Request) -> HALResponse:
-    """Unauthenticated version report: app code, deployed image tag, Helm chart.
+    """Version report (bearer token required since the security review: it
+    discloses the deployed app/image/chart versions).
+
+    app = cti.__version__ (single source: src/cti/__init__.py, also read by
+    pyproject as a hatch dynamic version), image = CTI_IMAGE_TAG injected by
+    the chart from .Chart.AppVersion, chart = CTI_CHART_VERSION from
+    .Chart.Version.
 
     app = cti.__version__ (single source: src/cti/__init__.py, also read by
     pyproject as a hatch dynamic version), image = CTI_IMAGE_TAG injected by
