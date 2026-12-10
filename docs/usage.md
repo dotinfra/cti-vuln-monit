@@ -148,8 +148,13 @@ Tools: `get_version()`, `query_vulnerabilities(cve_id, limit)`,
 `list_sources()`, `get_connector_log(source, max_lines=200)`,
 `reload_inventory()`, `test_notifications()`
 (sends one test SMS + one test email, returns per-channel results).
-`list_sources()` / `get_connector_log()` inspect the ingestion connectors and
-their captured logs on the bucket (`logs/<source>.log`).
+`list_sources()` / `get_connector_log()` inspect the ingestion connectors:
+`list_sources()` reports per source the last state update, the timestamps of
+the last completed (`last_run_ok`) and last failed (`last_run_failed`) pipeline
+run (persisted in `connector_state` as `<source>_last_run_ok` /
+`<source>_last_run_failed`), and whether a captured log file exists on the
+bucket (`log_available`); `get_connector_log()` reads `logs/<source>.log`
+(written only when the connector logged something during the run).
 
 To acknowledge an alert: `POST /v1/alerts/{id}/ack` with the bearer token
 (optional body `{"by": "nicolas"}`), or the MCP `acknowledge_alert` tool.

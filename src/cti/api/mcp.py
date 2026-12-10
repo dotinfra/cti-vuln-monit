@@ -220,12 +220,16 @@ def build_mcp_app(session_factory, settings) -> Any | None:
     @mcp.tool()
     def list_sources() -> dict:
         """List the ingestion sources/connectors (nvd, kev, osv, certfr, epss,
-        ghsa, cveorg) with their last persisted state update and whether a
-        captured log file is available on the bucket (logs/<source>.log)."""
+        ghsa, cveorg) with their last persisted state update, the timestamps of
+        their last completed (last_run_ok) and last failed (last_run_failed)
+        pipeline run (connector_state <source>_last_run_ok / _last_run_failed),
+        and whether a captured log file is available on the bucket
+        (logs/<source>.log, written only when the connector logged something
+        during the run)."""
         from ..connectors.logs import LOGS_PREFIX, connector_log_key
         from ..db.models import ConnectorState
         from ..metrics import INGESTION_SOURCES
-        from ..scheduler import cursor_state_key, http_state_key
+        from ..scheduler import cursor_state_key, http_state_key, last_run_state_key
         from ..storage.object_storage import ObjectStorage
 
         with session_factory() as session:
@@ -240,10 +244,14 @@ def build_mcp_app(session_factory, settings) -> Any | None:
                 state = session.get(ConnectorState, http_state_key(name)) or session.get(
                     ConnectorState, cursor_state_key(name)
                 )
+                ok_state = session.get(ConnectorState, last_run_state_key(name, True))
+                fail_state = session.get(ConnectorState, last_run_state_key(name, False))
                 out.append(
                     {
                         "source": name,
                         "last_state_updated": str(state.updated_at) if state else None,
+                        "last_run_ok": ok_state.value if ok_state else None,
+                        "last_run_failed": fail_state.value if fail_state else None,
                         "log_available": connector_log_key(name) in log_keys,
                     }
                 )

@@ -198,6 +198,8 @@ def test_mcp_list_sources(client):
     names = [s["source"] for s in payload["sources"]]
     assert names == ["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg"]
     assert all("log_available" in s for s in payload["sources"])
+    # last run timestamps (connector_state <source>_last_run_ok / _last_run_failed)
+    assert all("last_run_ok" in s and "last_run_failed" in s for s in payload["sources"])
 
 
 def test_mcp_get_connector_log_unknown_source(client):
