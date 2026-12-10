@@ -99,12 +99,16 @@ def test_root_entry_point_lists_starting_links(client):
     assert links["admin:test-notifications"]["method"] == "POST"
 
 
-def test_health_and_version_are_hal_resources(client):
+def test_health_public_and_version_authenticated_are_hal(client):
     test_client, _ = client
-    for path in ("/v1/health", "/v1/version"):
-        r = test_client.get(path)
-        assert r.headers["content-type"].startswith(HAL)
-        assert "_links" in r.json() and "self" in r.json()["_links"]
+    r = test_client.get("/v1/health")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith(HAL)
+    assert "_links" in r.json() and "self" in r.json()["_links"]
+    assert test_client.get("/v1/version").status_code == 401
+    r = test_client.get("/v1/version", headers=AUTH)
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith(HAL)
 
 
 def test_collection_has_embedded_items_page_and_pagination_links(seeded):

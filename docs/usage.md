@@ -68,9 +68,10 @@ kubectl get secret cti-credentials -n cti -o jsonpath='{.data.CTI_API_TOKEN}' | 
 ## 2. REST API (HAL / HATEOAS)
 
 Base URL: `https://<ingress-host>`. Auth: `Authorization: Bearer <CTI_API_TOKEN>`
-(same token for REST and MCP). `GET /`, `GET /v1/health` and `GET /v1/version` are
-public; `GET /metrics` requires the bearer token (the metrics reveal internal
-posture: alert counts, versions, API routes) and stays Prometheus text.
+(same token for REST, MCP and GraphQL). Only `GET /` (HAL entry point, links
+only — no data) and `GET /v1/health` are public. `GET /v1/version`,
+`GET /metrics`, and the API docs (`/docs`, `/redoc`, `/openapi.json`) all
+require the bearer token; `/metrics` stays Prometheus text.
 
 **Single response format: HAL (`application/hal+json`).** `GET /` is the entry
 point and returns the starting links — clients follow `_links` and never build
@@ -91,8 +92,8 @@ curl -s "$BASE/"
 #    inventory:reload (POST), admin:snapshot (POST), admin:test-notifications (POST)
 
 curl -s -H "Authorization: Bearer $TOKEN" "$BASE/v1/health"
-# app / image / chart versions (app from src/cti/__init__.py, image+chart from Chart.yaml)
-curl -s "$BASE/v1/version"
+# app / image / chart versions — bearer token required (version disclosure)
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/v1/version"
 # KEV-listed, internet-exploitable, seen since a date — top 50 by default;
 # uniform conventions: sort=-cvss_score, fields=cve_id,cvss_score, limit/offset
 curl -s -H "Authorization: Bearer $TOKEN" \

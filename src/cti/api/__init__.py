@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 
 import anyio
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .. import __version__
@@ -104,7 +104,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scheduler.shutdown(wait=False)
             logger.info("scheduler stopped")
 
-    app = FastAPI(title="cti-vuln-monit", version=__version__, lifespan=lifespan)
+    # Security review: the FastAPI docs pages (/docs, /redoc, /openapi.json)
+    # are NOT public — they are re-registered below behind the bearer token.
+    app = FastAPI(
+        title="cti-vuln-monit",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+
+    from fastapi import Depends
+    from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+
+    from .auth import require_token
+
+    @app.get("/docs", include_in_schema=False, dependencies=[Depends(require_token)])
+    def swagger_docs() -> HTMLResponse:
+        return get_swagger_ui_html(openapi_url="/openapi.json", title="cti-vuln-monit")
+
+    @app.get("/redoc", include_in_schema=False, dependencies=[Depends(require_token)])
+    def redoc_docs() -> HTMLResponse:
+        return get_redoc_html(openapi_url="/openapi.json", title="cti-vuln-monit")
+
+    @app.get("/openapi.json", include_in_schema=False, dependencies=[Depends(require_token)])
+    def openapi_schema(request: Request) -> JSONResponse:
+        return JSONResponse(app.openapi())
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = session_factory
