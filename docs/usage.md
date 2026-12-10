@@ -117,8 +117,15 @@ MCP client configuration:
 
 Tools: `query_vulnerabilities(cve_id, limit)`,
 `get_asset_exposure(asset_name, confirmed_only=true)`,
-`get_alert_history(cve_id)`, `reload_inventory()`, `test_notifications()`
+`get_alert_history(cve_id)`, `acknowledge_alert(alert_id, by="")`,
+`reload_inventory()`, `test_notifications()`
 (sends one test SMS + one test email, returns per-channel results).
+
+To acknowledge an alert: `POST /v1/alerts/{id}/ack` with the bearer token
+(optional body `{"by": "nicolas"}`), or the MCP `acknowledge_alert` tool.
+An acknowledged alert stays in history but is flagged (`acknowledged=true`
+filter on `GET /v1/alerts`) and is not re-notified unless the priority
+escalates.
 
 `get_asset_exposure` excludes unconfirmed keyword-only matches ("no inventory
 match", issue #36) from `alerts` by default and only counts them in

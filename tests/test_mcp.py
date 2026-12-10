@@ -149,7 +149,7 @@ def test_mcp_with_token_initializes(client):
 # ------------------------------------------------------- five tools
 
 
-def test_mcp_lists_eight_tools(client):
+def test_mcp_lists_nine_tools(client):
     test_client, _ = client
     headers = mcp_session(test_client)
     response = test_client.post(
@@ -160,6 +160,7 @@ def test_mcp_lists_eight_tools(client):
     )
     tools = parse_sse(response.text)["result"]["tools"]
     assert sorted(t["name"] for t in tools) == [
+        "acknowledge_alert",
         "get_alert_history",
         "get_asset_exposure",
         "get_connector_log",
@@ -440,3 +441,33 @@ def test_app_starts_without_mcp_package(tmp_path, monkeypatch):
         )
         assert response.status_code == 200
     monkeypatch.setattr(mcp_module, "_make_mcp_server", original)
+
+
+def test_mcp_acknowledge_alert(client):
+    test_client, app = client
+    seed(app)
+    headers = mcp_session(test_client)
+    from sqlalchemy import select as _select
+
+    from cti.db.models import Alert
+
+    with app.state.session_factory() as session:
+        alert_id = session.scalar(_select(Alert.id).where(Alert.superseded_by.is_(None)))
+    result = _call_tool(
+        test_client, headers, 30, "acknowledge_alert", {"alert_id": alert_id, "by": "nicolas"}
+    )
+    payload = json.loads(result["content"][0]["text"])
+    assert payload["id"] == alert_id
+    assert payload["acknowledged_by"] == "nicolas"
+    assert payload["acknowledged_at"]
+
+    # history reflects the ack
+    result = _call_tool(test_client, headers, 31, "get_alert_history", {"cve_id": CVE_ID})
+    history = json.loads(result["content"][0]["text"])
+    entry = [h for h in history if h.get("acknowledged_by") == "nicolas"]
+    assert entry
+
+    # unknown alert -> error payload, not a crash
+    result = _call_tool(test_client, headers, 32, "acknowledge_alert", {"alert_id": 999999})
+    payload = json.loads(result["content"][0]["text"])
+    assert "error" in payload

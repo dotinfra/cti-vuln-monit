@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.4.0
+
+Alert acknowledgment + AI false-positive filter. `alerts` gains `acknowledged_at` / `acknowledged_by` (additive columns, auto-migrated on existing databases); new `POST /v1/alerts/{alert_id}/ack` (bearer token, optional `{"by": "..."}` body) and MCP `acknowledge_alert(alert_id, by="")`; `GET /v1/alerts` exposes the ack state and an `acknowledged=true|false` filter. An acknowledged alert stays active and in history but is never re-notified at the same or lower priority — an escalation still supersedes it and notifies (FR-6). On the triage side, a confident (`confidence >= 0.8`) `relevant=false` verdict from the AI analyzer now downgrades a would-be P2 confirmed match to P3: the active alert is self-superseded (history kept), no new alert is created, nothing is notified (metric `cti_ai_false_positives_total{asset}`); KEV/CERT-FR and all P1 signals are never downgraded. The verdict is content-hash cached, so a re-ingested CVE keeps its downgrade.
+
+
 ### 1.3.1
 
 cveorg fixes (regression CVE-2026-124275, missed during the 2026-12-09 pod outage) + backlog caps + inventory docs: `_cveorg` now parses the real cveawg payload (CVE Record v5: `cveMetadata` + `containers.cna`) instead of the legacy `{"cve": ...}` wrapper — cveorg-ingested CVEs used to land as empty shells (no title/description/CVSS/dates) and could never reach a confirmed match; `containers.cna.affected` is converted to `tags["affected"]` (same shape as the NVD CPE bounds) so CPE+version matching works, CVSS comes from the `cvssV3_1`/`cvssV4_0` metrics list. A failed cveawg detail fetch (non-200/exception) no longer advances the commit cursor past its commit: failed CVE ids are reported and retried on the next run instead of being silently dropped. Backlog caps raised to drain faster after an outage: `MAX_LIST_PAGES` 10→30, `MAX_COMMITS_PER_CYCLE` 100→300, `MAX_CVE_DETAILS` 200→600 (still inside the authenticated GitHub rate limit at the 30-min cadence). Docs: `usage.md` now states that alerts only fire on confirmed matches and shows a `identifiers.cpe` example (keyword-only hits stay candidates, issue #36); the demo inventory declares CPEs (php, go).
@@ -274,7 +279,7 @@ Tier C raw archive layout (implemented), in two segments:
 - source_records: id, source, external_id, raw_ref (object storage key), fetched_at, vulnerability_id (nullable).
 - assets: id, name, kind, identifiers (json: cpe, purl, keywords), version_ranges (json), exposure, criticality, owner, active. Mirrors inventory.yaml on reload.
 - matches: id, vulnerability_id, asset_id, confidence, matched_identifiers (json), created_at, updated_at.
-- alerts: id, match_id, priority, reasons (json), created_at, superseded_by (nullable alert id, used on escalation).
+- alerts: id, match_id, priority, kind, reasons (json), created_at, superseded_by (nullable alert id, used on escalation), acknowledged_at, acknowledged_by (nullable).
 - notifications: id, alert_id, channel, status, provider_message_id, sent_at, error.
 - ai_analyses: id, vulnerability_id, asset_id (nullable), kind, model, content_hash, verdict, confidence, summary, tokens_in, tokens_out, created_at.
 - webhook_events: id, source, signature_valid (bool), payload_ref (object storage key), received_at, processed_at, ack_ms.
@@ -355,10 +360,17 @@ def compute_priority(vuln, asset, match, ai_analysis):
         or (ai_analysis and ai_analysis.http_exploitable and ai_analysis.confidence >= 0.8 and vuln.cvss_score >= 8.0)
     ):
         return "P1", [...]
+    if match.confirmed and ai_analysis and not ai_analysis.relevant and ai_analysis.confidence >= 0.8:
+        # AI false-positive filter: a confident "not relevant" downgrades a
+        # would-be P2 to P3 (active alert self-superseded, nothing notified).
+        # KEV/CERT-FR and the P1 branches above are never downgraded.
+        return "P3", ["AI: not relevant for this asset"]
     if match.confirmed:
         return "P2", ["confirmed match"]
     return "P3", ["no inventory match"]
 ```
+
+Alert acknowledgment: `alerts.acknowledged_at` / `acknowledged_by` (additive columns, auto-migrated), set via `POST /v1/alerts/{id}/ack` (optional body `{"by": "..."}`) or MCP `acknowledge_alert`. An acknowledged alert stays active and in history, is exposed by the `acknowledged` filter on `GET /v1/alerts`, and is never re-notified at the same or lower priority; an escalation still supersedes it and notifies (FR-6).
 
 Issue #36: the P3 branch ("no inventory match") is no longer persisted as an
 alert. The Match row stays as an unconfirmed candidate and no alert exists
@@ -405,7 +417,8 @@ REST (versioned under /v1, bearer-token auth):
 
 - GET /v1/vulnerabilities — filters: cve_id, kev, http_exploitable, asset, priority, confirmed_only (issue #36, default true: asset/priority filters only consider confirmed matches/alerts), since, limit/offset
 - GET /v1/assets — inventory listing with match counts, including `unconfirmed_candidates` per asset
-- GET /v1/alerts — active alerts with `kind` (alert|candidate) and reasons; `confirmed_only` (issue #36, default true) excludes candidate alerts; `confirmed_only=false` lists them too
+- GET /v1/alerts — active alerts with `kind` (alert|candidate), reasons and ack state; `confirmed_only` (issue #36, default true) excludes candidate alerts; `confirmed_only=false` lists them too; `acknowledged=true|false` filters on the ack flag
+- POST /v1/alerts/{alert_id}/ack — acknowledge an active alert (body optional `{"by": "..."}`); 404 if no active alert with this id
 - GET /v1/health, GET /v1/version — public (liveness + version report: app from `src/cti/__init__.py`, image = CTI_IMAGE_TAG = chart `.Chart.AppVersion`, chart = CTI_CHART_VERSION = `.Chart.Version`)
 - GET /metrics — bearer token required since 0.22.1 (the metrics reveal internal posture: alert counts, versions, API routes); the Cockpit push is outbound and does not use it
 - POST /v1/inventory/reload — reload inventory.yaml without restart and re-correlate the scoped CVEs (existing matches, last `CTI_REMATCH_WINDOW_DAYS` = 30 days, KEV/CERT-FR flagged; `0` = full), returning counts; scoped to stay inside the API gateway timeout on large DBs
@@ -417,7 +430,8 @@ MCP (read-only tools, same token auth):
 - get_version: app / image / chart versions of the running instance
 - query_vulnerabilities: filter by CVE ID, asset name, priority, or recency; returns matches with priority reasons and AI summaries
 - get_asset_exposure(asset_name, confirmed_only=true): known vulnerable packages/runtimes for an asset; issue #36 — unconfirmed keyword-only matches are excluded from `alerts` by default and only counted in `unconfirmed_candidates`; pass `confirmed_only=false` to list them as `kind="candidate"` entries
-- get_alert_history: past alerts and notifications for an asset or CVE
+- get_alert_history: past alerts and notifications for an asset or CVE (includes ack state)
+- acknowledge_alert(alert_id, by=""): acknowledge an active alert (same as POST /v1/alerts/{id}/ack); the alert is never re-notified at the same or lower priority, an escalation still notifies
 - reload_inventory: administrative reload (scoped re-correlation, same as the REST endpoint)
 - test_notifications: send one test SMS and one test email (same smoke test as POST /v1/admin/test-notifications)
 

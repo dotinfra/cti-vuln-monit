@@ -66,6 +66,22 @@ def compute_priority(
         if ai_ok:
             reasons.append("AI confirms exploitability")
         return PriorityDecision("P1", reasons)
+    if (
+        match_confirmed
+        and ai_analysis
+        and not ai_analysis.get("relevant", True)
+        and ai_analysis.get("confidence", 0.0) >= t["ai_confidence"]
+    ):
+        # AI false-positive filter: a confident "not relevant" verdict downgrades
+        # a would-be P2 confirmed match to P3 (no alert). KEV/CERT-FR and the
+        # other P1 branches above are never downgraded.
+        return PriorityDecision(
+            "P3",
+            [
+                "AI: not relevant for this asset",
+                f"confidence={ai_analysis.get('confidence', 0.0):.2f}",
+            ],
+        )
     if match_confirmed:
         return PriorityDecision("P2", ["confirmed match"])
     return PriorityDecision("P3", ["no inventory match"])
@@ -79,10 +95,19 @@ def apply_decision(
     notify_now is True for a new alert or an escalation to a higher priority;
     it stays False for unchanged alerts (dedup, FR-6). `kind` is "alert" for
     confirmed matches, "candidate" for unconfirmed ones (issue #36).
+
+    A P3 decision on a confirmed match (kind="alert") is the AI false-positive
+    filter: the active alert is retired via self-supersede (history kept), no
+    new alert is created and nothing is notified. An acknowledged alert is
+    never re-notified at the same or a lower priority.
     """
     current = session.scalar(
         select(Alert).where(Alert.match_id == match.id, Alert.superseded_by.is_(None))
     )
+    if decision.level == "P3" and kind == "alert":
+        if current is not None:
+            current.superseded_by = current.id
+        return current, False
     if current is None:
         alert = Alert(
             match_id=match.id, priority=decision.level, kind=kind, reasons=decision.reasons
