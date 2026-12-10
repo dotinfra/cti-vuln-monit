@@ -89,6 +89,10 @@ tierA:
         kind: runtime
         identifiers:
           keywords: [php]
+          # cpe is what makes a match "confirmed" (alerts only fire on
+          # confirmed matches; keyword-only hits stay candidates, issue #36).
+          # The version_ranges key must be the CPE product name.
+          cpe: ["cpe:2.3:a:php:php:*:*:*:*:*:*:*:*"]
         version_ranges:
           php: ">=8.3,<8.3.36"
         exposure: internet-facing
@@ -98,6 +102,7 @@ tierA:
         kind: runtime
         identifiers:
           keywords: [go, golang]
+          cpe: ["cpe:2.3:a:golang:go:*:*:*:*:*:*:*:*"]
         version_ranges:
           go: ">=1.23,<1.23.10"
         exposure: internal

@@ -133,9 +133,33 @@ values file overrides it with the real stack. It is rendered into a ConfigMap
 (`templates/configmap.yaml`) mounted at `/app/inventory.yaml` — **changing it
 is a values edit + `helm upgrade`, no image rebuild**.
 
-Asset fields: `name`, `kind` (runtime|package|appliance), `identifiers.keywords`
-(fallback matching), `version_ranges` (per-technology version window),
-`exposure` (internet-facing|http-service|internal), `criticality`, `owner`.
+Asset fields: `name`, `kind` (runtime|package|appliance), `identifiers`
+(`cpe` / `purl` for confirmed matching, `keywords` as fallback, optional
+`versions` for exact deployed versions), `version_ranges` (per-technology
+version window), `exposure` (internet-facing|http-service|internal),
+`criticality`, `owner`.
+
+**Alerts only fire on confirmed matches.** A match is `confirmed` when the
+asset declares an `identifiers.cpe` whose vendor/product matches one of the
+CVE's affected products (NVD CPE configurations or cveawg
+`containers.cna.affected`, stored in `tags.affected`) and whose version
+window overlaps the affected bounds. Keyword-only hits stay `low`-confidence
+candidates: persisted as Match rows and counted in `unconfirmed_candidates`,
+but never alerted (issue #36). An inventory without any `cpe` therefore never
+raises alerts — declare at least one CPE per asset:
+
+```yaml
+  - name: kubernetes
+    kind: runtime
+    identifiers:
+      keywords: [kubernetes, k8s]
+      cpe: ["cpe:2.3:a:kubernetes:kube-apiserver:*:*:*:*:*:*:*:*"]
+    version_ranges:
+      kube-apiserver: "==1.35.10"  # key = CPE product name, not the asset name
+    exposure: internet-facing
+    criticality: high
+    owner: dotinfra
+```
 
 `version_ranges` is matched at **patch precision** (SemVer versions, parsed as
 PEP 440 specifiers): pin the exact deployed version when it is known —
