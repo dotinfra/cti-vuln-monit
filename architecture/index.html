@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#150">1.5.0</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#142">1.4.2</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#141">1.4.1</a>
@@ -216,6 +218,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="150">1.5.0</h3>
+<p>CLI surface aligned with REST/MCP for the inventory hot-reload + CPython 3.15.3. New <code>python -m cti reload-inventory [--window-days N]</code> subcommand — the exact CLI twin of <code>POST /v1/inventory/reload</code> and the MCP <code>reload_inventory()</code> tool (same <code>scheduler.reload_inventory()</code>: reload <code>inventory.yaml</code>, upsert assets, re-correlate scoped CVEs, supersede stale alerts, re-evaluate priority/dispatch with FR-6 dedup); the previous <code>rematch</code> subcommand is kept as an alias so existing <code>kubectl exec ... cti rematch</code> invocations keep working. The feature is now pinned in <code>CROSS_SURFACE_FEATURES</code> (tests/test_release_rules.py) so CLI/REST/MCP stay aligned, and documented in <code>usage.md</code> + this file. Dockerfile: <code>PYTHON_VERSION=3.15.3</code> with the official python.org SHA-256 — Python 3.15.3 (2026-12-08) fixes both P2 alerts on the <code>python</code> asset: CVE-2026-6100 (gh-148395, dangling pointer in lzma/bz2/gzip/zlib decompressors on <code>MemoryError</code>) and CVE-2026-4786 (gh-148169, <code>%action</code> dash-prefix bypass in <code>webbrowser.open()</code>).</p>
 <h3 id="142">1.4.2</h3>
 <p>Last-run timestamps per ingestion source, persisted in <code>connector_state</code> as <code>&lt;source&gt;_last_run_ok</code> / <code>&lt;source&gt;_last_run_failed</code> (plain ISO-8601 UTC strings, set on every completed or failed pipeline run of the source, epss included) and exposed by MCP <code>list_sources()</code> as <code>last_run_ok</code> / <code>last_run_failed</code> — so connector liveness is visible in the DB/MCP without writing empty log files to the bucket (<code>logs/&lt;source&gt;.log</code> is still only written when the connector actually logged something during the run).</p>
 <h3 id="141">1.4.1</h3>
@@ -915,7 +919,7 @@ excluded from exposure views and the digest by default.</p>
 <pre><code class="language-text">cti-vuln-monit/
   docs/                # prd.md, architecture.md
   src/cti/
-    __main__.py        # CLI: serve | run [--sources] | digest | snapshot | rebuild | archive-consolidate | bump-version [--check] | rematch [--window-days N]
+    __main__.py        # CLI: serve | run [--sources] | digest | snapshot | rebuild | archive-consolidate | bump-version [--check] | reload-inventory [--window-days N] (alias: rematch) | ack
     versioning.py      # dev tooling: keep pyproject/__init__/Chart.yaml/architecture.md versions aligned (checked by bump-version --check)
     config.py          # pydantic-settings
     db/                # __init__.py (engine, SQLite WAL pragmas), models.py
