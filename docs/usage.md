@@ -279,16 +279,19 @@ python -m cti archive-consolidate --month 2026-10 --sources kev nvd  # one month
 python -m cti bump-version 0.21.0    # set the version in the only two locations: src/cti/__init__.py and Chart.yaml (chart + image tag)
 python -m cti bump-version --check    # verify only (CI): exit 1 if app and chart/image versions disagree
 python -m cti ack 42 --by nicolas     # acknowledge an active alert (id from GET /v1/alerts); exit 1 if not found
+python -m cti reload-inventory      # hot-reload inventory.yaml + re-correlate known CVEs (same as POST /v1/inventory/reload / MCP reload_inventory)
+python -m cti reload-inventory --window-days 7  # restrict the re-correlation to CVEs updated in the last 7 days (0 = full, default)
+# alias kept for backward compatibility: `python -m cti rematch [--window-days N]`
 # full CVE re-correlation after an inventory change, run IN THE POD (no HTTP
 # gateway timeout) — the HTTP reload stays scoped to recent/matched/flagged CVEs:
-kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti rematch
+kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti reload-inventory
 kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti ack 42 --by nicolas
 ```
 
 After an inventory change in production: `helm upgrade` (the `checksum/config`
 annotation rolls the pod onto the new ConfigMap), then either
 `POST /v1/inventory/reload` (scoped, fast) or, for a full re-correlation,
-`kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti rematch`.
+`kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti reload-inventory`.
 
 ## 8. Local development
 

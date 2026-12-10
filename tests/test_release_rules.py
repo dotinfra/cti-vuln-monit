@@ -31,6 +31,12 @@ CROSS_SURFACE_FEATURES = [
         "rest": "/v1/alerts/{alert_id}/ack",
         "mcp": "acknowledge_alert",
     },
+    {
+        "name": "reload the Tier A inventory",
+        "cli": "reload-inventory",
+        "rest": "/v1/inventory/reload",
+        "mcp": "reload_inventory",
+    },
 ]
 
 

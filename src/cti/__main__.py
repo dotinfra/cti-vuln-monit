@@ -1,6 +1,7 @@
 """Command-line entry point.
 
-cti serve | run | snapshot | digest | rebuild | archive-consolidate | bump-version | rematch | ack
+cti serve | run | snapshot | digest | rebuild | archive-consolidate | bump-version
+    | reload-inventory (alias: rematch) | ack
 """
 
 from __future__ import annotations
@@ -62,11 +63,14 @@ def main() -> None:
         action="store_true",
         help="only verify that all version locations agree; exit 1 otherwise",
     )
-    rematch_parser = sub.add_parser(
-        "rematch",
-        help="re-correlate known CVEs against the inventory (run in-pod via kubectl exec)",
+    reload_parser = sub.add_parser(
+        "reload-inventory",
+        aliases=["rematch"],
+        help="hot-reload the Tier A inventory and re-correlate known CVEs "
+        "(same as POST /v1/inventory/reload and MCP reload_inventory; "
+        "run in-pod via kubectl exec; 'rematch' kept as alias)",
     )
-    rematch_parser.add_argument(
+    reload_parser.add_argument(
         "--window-days",
         type=int,
         default=0,
@@ -167,7 +171,7 @@ def main() -> None:
         if not args.version:
             parser.error("bump-version requires a version argument (or --check)")
         print(bump_version(args.version))
-    elif args.command == "rematch":
+    elif args.command in ("reload-inventory", "rematch"):
         from .config import get_settings
         from .db import get_engine, init_db, make_session_factory
         from .scheduler import reload_inventory
