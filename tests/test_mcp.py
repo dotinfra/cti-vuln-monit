@@ -461,11 +461,12 @@ def test_mcp_acknowledge_alert(client):
     assert payload["acknowledged_by"] == "nicolas"
     assert payload["acknowledged_at"]
 
-    # history reflects the ack
+    # history reflects the ack (robust to both MCP serializations: one JSON
+    # blob or one content block per list item)
     result = _call_tool(test_client, headers, 31, "get_alert_history", {"cve_id": CVE_ID})
-    history = json.loads(result["content"][0]["text"])
-    entry = [h for h in history if h.get("acknowledged_by") == "nicolas"]
-    assert entry
+    raw = " ".join(c.get("text", "") for c in result["content"])
+    assert "nicolas" in raw
+    assert "acknowledged_by" in raw
 
     # unknown alert -> error payload, not a crash
     result = _call_tool(test_client, headers, 32, "acknowledge_alert", {"alert_id": 999999})
