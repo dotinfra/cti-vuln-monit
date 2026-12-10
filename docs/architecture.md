@@ -587,7 +587,7 @@ Business metrics (all `cti_`-prefixed):
 cti-vuln-monit/
   docs/                # prd.md, architecture.md
   src/cti/
-    __main__.py        # CLI: serve | run [--sources] | digest | snapshot | rebuild | archive-consolidate | bump-version [--check] | rematch [--window-days N]
+    __main__.py        # CLI: serve | run [--sources] | digest | snapshot | rebuild | archive-consolidate | bump-version [--check] | reload-inventory [--window-days N] (alias: rematch) | ack
     versioning.py      # dev tooling: keep pyproject/__init__/Chart.yaml/architecture.md versions aligned (checked by bump-version --check)
     config.py          # pydantic-settings
     db/                # __init__.py (engine, SQLite WAL pragmas), models.py
