@@ -84,6 +84,21 @@ def cursor_state_key(source: str) -> str:
     return f"{source}_cursor"
 
 
+def last_run_state_key(source: str, ok: bool) -> str:
+    """connector_state key holding the ISO-8601 UTC timestamp of a source's
+    last completed (ok=True) or last failed (ok=False) pipeline run, as a
+    plain string. Exposed by MCP list_sources (last_run_ok / last_run_failed)."""
+    return f"{source}_last_run_{'ok' if ok else 'failed'}"
+
+
+def _set_state(session, key: str, value: str) -> None:
+    state = session.get(ConnectorState, key)
+    if state is None:
+        state = ConnectorState(key=key)
+        session.add(state)
+    state.value = value
+
+
 def _get_json_state(session, key: str) -> dict:
     state = session.get(ConnectorState, key)
     if not state or not state.value:
@@ -330,6 +345,10 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
                     # re-fetches the same window (idempotent ingestion, NFR-2).
                     metrics.inc_counter("cti_ingestion_failures_total", {"source": name})
                     logger.warning("%s fetch failed: %s", name, exc)
+                    _set_state(
+                        session, last_run_state_key(name, False), datetime.now(UTC).isoformat()
+                    )
+                    session.commit()
                     continue
                 if not_modified:
                     # Conditional request answered 304: payload unchanged, only a
@@ -365,6 +384,7 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
                     _set_json_state(
                         session, cursor_state_key(name), {"cursor": connectors[name].cursor}
                     )
+                _set_state(session, last_run_state_key(name, True), datetime.now(UTC).isoformat())
                 session.commit()
             finally:
                 # Capture the connector's own logs for this run and store one
@@ -384,10 +404,17 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
                     for record in records:
                         for vuln in upsert_vulnerability(session, record):
                             seen[vuln.cve_id] = vuln
+                    _set_state(
+                        session, last_run_state_key("epss", True), datetime.now(UTC).isoformat()
+                    )
                     session.commit()
                 except Exception as exc:  # noqa: BLE001
                     metrics.inc_counter("cti_ingestion_failures_total", {"source": "epss"})
                     logger.warning("epss fetch failed: %s", exc)
+                    _set_state(
+                        session, last_run_state_key("epss", False), datetime.now(UTC).isoformat()
+                    )
+                    session.commit()
                 else:
                     metrics.observe_histogram(
                         "cti_ingestion_fetch_duration_seconds",

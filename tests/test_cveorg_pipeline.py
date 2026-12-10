@@ -174,3 +174,32 @@ def test_cveorg_normalize_cve_record_v5(tmp_path):
         results = match_vulnerability(v, [spec])
         assert len(results) == 1
         assert results[0].confidence == "confirmed"
+
+
+@respx.mock
+def test_last_run_ok_and_failed_persisted_in_connector_state(tmp_path):
+    """Each pipeline run records <source>_last_run_ok / <source>_last_run_failed
+    (ISO timestamps) in connector_state, exposed by MCP list_sources."""
+    from cti.scheduler import last_run_state_key
+
+    settings = _settings(tmp_path)
+    # First run: success (empty commits list -> no records, still a completed run)
+    respx.get(CVELIST_REPO_API).mock(return_value=_list())
+    summary = run_pipeline_once(settings, sources=["cveorg"])
+    assert summary["cveorg"] == 0
+    factory = make_session_factory(get_engine(settings.sqlite_path))
+    with factory() as session:
+        ok = session.get(ConnectorState, last_run_state_key("cveorg", True))
+        failed = session.get(ConnectorState, last_run_state_key("cveorg", False))
+        assert ok is not None and ok.value
+        assert failed is None
+
+    # Second run: the fetch raises -> failure timestamp persisted, ok kept
+    respx.get(CVELIST_REPO_API).mock(side_effect=httpx.ConnectError("boom"))
+    summary = run_pipeline_once(settings, sources=["cveorg"])
+    assert summary["cveorg"] == 0
+    with factory() as session:
+        ok = session.get(ConnectorState, last_run_state_key("cveorg", True))
+        failed = session.get(ConnectorState, last_run_state_key("cveorg", False))
+        assert ok is not None and ok.value
+        assert failed is not None and failed.value
