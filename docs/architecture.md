@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.3.1
+
+cveorg fixes (regression CVE-2026-124275, missed during the 2026-12-09 pod outage) + backlog caps + inventory docs: `_cveorg` now parses the real cveawg payload (CVE Record v5: `cveMetadata` + `containers.cna`) instead of the legacy `{"cve": ...}` wrapper — cveorg-ingested CVEs used to land as empty shells (no title/description/CVSS/dates) and could never reach a confirmed match; `containers.cna.affected` is converted to `tags["affected"]` (same shape as the NVD CPE bounds) so CPE+version matching works, CVSS comes from the `cvssV3_1`/`cvssV4_0` metrics list. A failed cveawg detail fetch (non-200/exception) no longer advances the commit cursor past its commit: failed CVE ids are reported and retried on the next run instead of being silently dropped. Backlog caps raised to drain faster after an outage: `MAX_LIST_PAGES` 10→30, `MAX_COMMITS_PER_CYCLE` 100→300, `MAX_CVE_DETAILS` 200→600 (still inside the authenticated GitHub rate limit at the 30-min cadence). Docs: `usage.md` now states that alerts only fire on confirmed matches and shows a `identifiers.cpe` example (keyword-only hits stay candidates, issue #36); the demo inventory declares CPEs (php, go).
+
+
 ### 1.3.0
 
 per-connector logs on the bucket + MCP access: each pipeline run captures the log records a connector emits during its fetch and uploads them as `logs/<source>.log` on Object Storage (one file per connector, overwritten each run; best effort, never blocks ingestion). New MCP tools: `list_sources()` (ingestion sources with last state update + log availability) and `get_connector_log(source, max_lines)` (tail of `logs/<source>.log`). New `src/cti/connectors/logs.py`, wired in the scheduler fetch loop.
