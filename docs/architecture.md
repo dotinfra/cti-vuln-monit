@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.5.0
+
+CLI surface aligned with REST/MCP for the inventory hot-reload + CPython 3.15.3. New `python -m cti reload-inventory [--window-days N]` subcommand — the exact CLI twin of `POST /v1/inventory/reload` and the MCP `reload_inventory()` tool (same `scheduler.reload_inventory()`: reload `inventory.yaml`, upsert assets, re-correlate scoped CVEs, supersede stale alerts, re-evaluate priority/dispatch with FR-6 dedup); the previous `rematch` subcommand is kept as an alias so existing `kubectl exec ... cti rematch` invocations keep working. The feature is now pinned in `CROSS_SURFACE_FEATURES` (tests/test_release_rules.py) so CLI/REST/MCP stay aligned, and documented in `usage.md` + this file. Dockerfile: `PYTHON_VERSION=3.15.3` with the official python.org SHA-256 — Python 3.15.3 (2026-12-08) fixes both P2 alerts on the `python` asset: CVE-2026-6100 (gh-148395, dangling pointer in lzma/bz2/gzip/zlib decompressors on `MemoryError`) and CVE-2026-4786 (gh-148169, `%action` dash-prefix bypass in `webbrowser.open()`).
+
+
 ### 1.4.2
 
 Last-run timestamps per ingestion source, persisted in `connector_state` as `<source>_last_run_ok` / `<source>_last_run_failed` (plain ISO-8601 UTC strings, set on every completed or failed pipeline run of the source, epss included) and exposed by MCP `list_sources()` as `last_run_ok` / `last_run_failed` — so connector liveness is visible in the DB/MCP without writing empty log files to the bucket (`logs/<source>.log` is still only written when the connector actually logged something during the run).
