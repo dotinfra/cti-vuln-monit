@@ -25,6 +25,7 @@ dependencies = [
     "pydantic-settings>=2.3",
     "pyyaml>=6.0",
     "sqlalchemy>=2.0",
+    "strawberry-graphql>=0.345.3",
     "uvicorn>=0.30",
     # Cold Tier C bundles: monthly tar.zst archives (issue #20).
     "zstandard>=0.23",

@@ -191,6 +191,39 @@ match", issue #36) from `alerts` by default and only counts them in
 `unconfirmed_candidates`; pass `confirmed_only=false` to list them as
 `kind="candidate"` entries.
 
+## 3b. GraphQL API
+
+Mounted at `/graphql` (POST for queries/mutations, GET serves GraphiQL).
+**Everything requires the bearer token** — only `GET /v1/health` (REST) stays
+public. Introspection is enabled (`{ __schema { ... } }` works).
+
+Same data as REST/MCP/CLI (shared `cti.queries`), same conventions adapted to
+GraphQL: collections take `limit`/`offset` args, filters as arguments
+(`alerts(priority, asset, confirmedOnly, acknowledged)`), and errors use the
+GraphQL shape `{"errors": [{"message", "extensions": {"code", "http"}}]}`
+with a uniform `code` (`NOT_FOUND`, `UNAVAILABLE`, `UPSTREAM_ERROR`).
+
+```bash
+# introspect the schema
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"query": "{ __schema { queryType { name } mutationType { name } } }"}' "$BASE/graphql"
+
+# read
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"query": "{ assets { name matches } alerts(limit: 20) { id priority cveId asset acknowledgedBy } }"}' \
+  "$BASE/graphql"
+
+# mutations (same actions as REST)
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"query": "mutation { ackAlert(id: 42, by: \"nicolas\") { id acknowledgedBy } }"}' "$BASE/graphql"
+```
+
+Query fields: `version`, `assets(limit, offset)`, `asset(name)`,
+`alerts(priority, asset, confirmedOnly, acknowledged, limit, offset)`,
+`alert(id)`, `vulnerabilities(cveId, kev, asset, priority, limit, offset)`,
+`sources`. Mutations: `ackAlert(id, by)`, `reloadInventory`, `snapshot`,
+`testNotifications`.
+
 ## 4. Inventory (Tier A)
 
 The inventory is the `tierA.inventory` block of the Helm values:
