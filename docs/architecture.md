@@ -468,6 +468,16 @@ MCP (read-only tools, same token auth):
 - reload_inventory: administrative reload (scoped re-correlation, same as the REST endpoint)
 - test_notifications: send one test SMS and one test email (same smoke test as POST /v1/admin/test-notifications)
 
+GraphQL (mounted at `/graphql`, strawberry): same data and bearer token as
+REST/MCP/CLI — **every GraphQL route requires the token** (only `GET /v1/health`
+stays public), introspection enabled, GraphiQL served on GET. Queries: `version`,
+`assets`, `asset(name)`, `alerts(...)`, `alert(id)`, `vulnerabilities(...)`,
+`sources`; mutations: `ackAlert`, `reloadInventory`, `snapshot`,
+`testNotifications`. Collections take `limit`/`offset`; errors use the GraphQL
+shape with a uniform `extensions.code` (`NOT_FOUND`, `UNAVAILABLE`,
+`UPSTREAM_ERROR`). Schema in `src/cti/api/graphql.py`, mounted in
+`create_app` with `Depends(require_token)`.
+
 ## 10. Webhook contract
 
 - Endpoint: POST /v1/webhooks/{source}. Auth: HMAC-SHA256 signature header over the raw body; shared secret per source; replay window of 5 minutes on timestamp.

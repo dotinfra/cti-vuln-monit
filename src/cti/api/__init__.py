@@ -152,37 +152,58 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         mcp_app = build_mcp_app(session_factory, settings)
     except ImportError:
         logger.info("mcp package not installed, MCP endpoint disabled")
+
+    # Token decision (issue #11): MCP and GraphQL inherit the API bearer
+    # token — one secret to rotate, one client config. Only GET /v1/health
+    # (REST) stays public; every other surface requires the token.
+    from .auth import check_token
+
+    class _BearerAuthASGI:
+        """Wrap a sub-app so every HTTP request carries a valid bearer token."""
+
+        def __init__(self, app_asgi):
+            self.app_asgi = app_asgi
+
+        async def __call__(self, scope, receive, send):
+            if scope["type"] == "http":
+                request = Request(scope, receive)
+                auth = request.headers.get("authorization", "")
+                token = auth.removeprefix("Bearer ").strip() if auth else ""
+                try:
+                    check_token(request, token)
+                except HTTPException as exc:
+                    from .hal import HALResponse, error_body
+
+                    response = HALResponse(
+                        error_body(exc.status_code, "unauthorized", str(exc.detail)),
+                        status_code=exc.status_code,
+                    )
+                    await response(scope, receive, send)
+                    return
+            await self.app_asgi(scope, receive, send)
+
     if mcp_app is not None:
-        # Token decision (issue #11): MCP inherits the API bearer token —
-        # one secret to rotate, one client config, and the tool surface is
-        # strictly read-mostly queries on the same data as the REST API.
-        from .auth import check_token
-
-        class _McpAuthMiddleware:
-            def __init__(self, app_asgi):
-                self.app_asgi = app_asgi
-
-            async def __call__(self, scope, receive, send):
-                if scope["type"] == "http":
-                    request = Request(scope, receive)
-                    auth = request.headers.get("authorization", "")
-                    token = auth.removeprefix("Bearer ").strip() if auth else ""
-                    try:
-                        check_token(request, token)
-                    except HTTPException as exc:
-                        from .hal import HALResponse, error_body
-
-                        response = HALResponse(
-                            error_body(exc.status_code, "unauthorized", str(exc.detail)),
-                            status_code=exc.status_code,
-                        )
-                        await response(scope, receive, send)
-                        return
-                await self.app_asgi(scope, receive, send)
-
         app.state.mcp_subapp = mcp_app  # raw sub-app, for the lifespan
-        app.mount("/mcp", _McpAuthMiddleware(mcp_app))
+        app.mount("/mcp", _BearerAuthASGI(mcp_app))
         logger.info("MCP server mounted at /mcp (bearer token required)")
+
+    try:
+        from .graphql import build_graphql_router
+
+        graphql_router = build_graphql_router(session_factory, settings)
+    except ImportError:
+        graphql_router = None
+        logger.info("strawberry-graphql not installed, GraphQL endpoint disabled")
+    if graphql_router is not None:
+        # Auth on every GraphQL route via the FastAPI dependency (uniform 401
+        # error shape through the app-level exception handler); only
+        # GET /v1/health (REST) stays public.
+        from fastapi import Depends
+
+        from .auth import require_token
+
+        app.include_router(graphql_router, dependencies=[Depends(require_token)])
+        logger.info("GraphQL API mounted at /graphql (bearer token required, introspection on)")
 
     # Store the MCP sub-app so the lifespan can start its session manager
     # (mcp 2.x requires an explicit task group; 1.x apps self-manage).
