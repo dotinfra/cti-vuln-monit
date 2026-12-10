@@ -38,7 +38,7 @@ Egress is restricted by the chart (issue #13): a vanilla NetworkPolicy
 (587/2465) ports. Kapsule runs **Calico** (not Cilium), which cannot filter
 egress by DNS name, so the host allowlist is documented in
 `networkPolicy.hosts` in values.yaml: NVD, CISA KEV, FIRST EPSS, OSV.dev,
-CERT-FR, `api.github.com`, `cveawg.mitre.org`, `api.mistral.ai`,
+CERT-FR, `api.github.com`, `cveawg.mitre.org`, `ubuntu.com`, `api.mistral.ai`,
 `smsapi.free-mobile.fr`, `s3.fr-par.scw.cloud`, `smtp.tem.scaleway.com`.
 
 Optional NVD API key: request a free one at
@@ -46,6 +46,9 @@ https://nvd.nist.gov/developers/request-an-api-key and pass it with
 `--set-string secrets.nvdApiKey=...` (env `CTI_NVD_API_KEY`). It raises the NVD
 API 2.0 rate limit from ~5 to 50 requests/30 s; without it the connector runs
 anonymously and backs off on 429.
+
+Ubuntu release tracked by the `ubuntu` connector (Ubuntu CVE tracker):
+`CTI_UBUNTU_RELEASE` (default `resolute`, e.g. `noble`).
 
 Optional GitHub token for the GHSA and CVE.org connectors: add the key
 `CTI_GITHUB_TOKEN` to the `cti-external-api-keys` secret. Any read-only token
