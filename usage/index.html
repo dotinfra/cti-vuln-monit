@@ -137,13 +137,15 @@ third-party API keys (<code>CTI_MISTRAL_API_KEY</code>, <code>CTI_NVD_API_KEY</c
 (587/2465) ports. Kapsule runs <strong>Calico</strong> (not Cilium), which cannot filter
 egress by DNS name, so the host allowlist is documented in
 <code>networkPolicy.hosts</code> in values.yaml: NVD, CISA KEV, FIRST EPSS, OSV.dev,
-CERT-FR, <code>api.github.com</code>, <code>cveawg.mitre.org</code>, <code>api.mistral.ai</code>,
+CERT-FR, <code>api.github.com</code>, <code>cveawg.mitre.org</code>, <code>ubuntu.com</code>, <code>api.mistral.ai</code>,
 <code>smsapi.free-mobile.fr</code>, <code>s3.fr-par.scw.cloud</code>, <code>smtp.tem.scaleway.com</code>.</p>
 <p>Optional NVD API key: request a free one at
 https://nvd.nist.gov/developers/request-an-api-key and pass it with
 <code>--set-string secrets.nvdApiKey=...</code> (env <code>CTI_NVD_API_KEY</code>). It raises the NVD
 API 2.0 rate limit from ~5 to 50 requests/30 s; without it the connector runs
 anonymously and backs off on 429.</p>
+<p>Ubuntu release tracked by the <code>ubuntu</code> connector (Ubuntu CVE tracker):
+<code>CTI_UBUNTU_RELEASE</code> (default <code>resolute</code>, e.g. <code>noble</code>).</p>
 <p>Optional GitHub token for the GHSA and CVE.org connectors: add the key
 <code>CTI_GITHUB_TOKEN</code> to the <code>cti-external-api-keys</code> secret. Any read-only token
 works: a classic PAT with the <code>public_repo</code> scope, or a fine-grained PAT with
