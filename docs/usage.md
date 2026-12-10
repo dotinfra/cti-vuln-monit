@@ -96,7 +96,34 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" "$BASE/v1/inventory/reload"
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$BASE/v1/admin/snapshot"
 # smoke-test the notification channels: one test SMS + one test email, per-channel results
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$BASE/v1/admin/test-notifications"
+# acknowledge an active alert (stays in history, flagged, never re-notified at
+# same/lower priority — an escalation still supersedes it and notifies, FR-6)
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"by": "nicolas"}' "$BASE/v1/alerts/42/ack"
 ```
+
+### Acknowledge an alert
+
+An active alert (listed by `GET /v1/alerts`, `acknowledged_at` null) can be
+acknowledged from the REST API, the MCP server or the CLI (run in the pod for
+the production database):
+
+```bash
+# REST
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"by": "nicolas"}' "$BASE/v1/alerts/42/ack"
+# CLI, in the pod (same SQLite file as the API)
+kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti ack 42 --by nicolas
+# MCP
+# acknowledge_alert(alert_id=42, by="nicolas")
+```
+
+The alert keeps its row and its notification history, appears with
+`acknowledged=true` on `GET /v1/alerts?acknowledged=true`, and is excluded from
+`GET /v1/alerts?acknowledged=false`. Re-ingesting the same CVE at the same or a
+lower priority does not re-notify; only an escalation does. Acknowledging an
+unknown or already-superseded alert returns 404 (REST) / an error payload
+(MCP) / exit code 1 (CLI).
 
 ## 3. MCP server (ask your AI assistant "is my stack affected?")
 
@@ -115,11 +142,14 @@ MCP client configuration:
 }
 ```
 
-Tools: `query_vulnerabilities(cve_id, limit)`,
+Tools: `get_version()`, `query_vulnerabilities(cve_id, limit)`,
 `get_asset_exposure(asset_name, confirmed_only=true)`,
 `get_alert_history(cve_id)`, `acknowledge_alert(alert_id, by="")`,
+`list_sources()`, `get_connector_log(source, max_lines=200)`,
 `reload_inventory()`, `test_notifications()`
 (sends one test SMS + one test email, returns per-channel results).
+`list_sources()` / `get_connector_log()` inspect the ingestion connectors and
+their captured logs on the bucket (`logs/<source>.log`).
 
 To acknowledge an alert: `POST /v1/alerts/{id}/ack` with the bearer token
 (optional body `{"by": "nicolas"}`), or the MCP `acknowledge_alert` tool.
@@ -243,9 +273,11 @@ python -m cti archive-consolidate    # bundle completed months into archive/cold
 python -m cti archive-consolidate --month 2026-10 --sources kev nvd  # one month only
 python -m cti bump-version 0.21.0    # set the version in the only two locations: src/cti/__init__.py and Chart.yaml (chart + image tag)
 python -m cti bump-version --check    # verify only (CI): exit 1 if app and chart/image versions disagree
+python -m cti ack 42 --by nicolas     # acknowledge an active alert (id from GET /v1/alerts); exit 1 if not found
 # full CVE re-correlation after an inventory change, run IN THE POD (no HTTP
 # gateway timeout) — the HTTP reload stays scoped to recent/matched/flagged CVEs:
 kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti rematch
+kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti ack 42 --by nicolas
 ```
 
 After an inventory change in production: `helm upgrade` (the `checksum/config`

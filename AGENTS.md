@@ -1,7 +1,8 @@
 # AGENTS.md — working rules for cti-vuln-monit
 
 ## Every change
-- `ruff check .` and `pytest tests/` must pass (CI runs both, Python 3.15; dev extras: `pip install -e ".[dev]"`).
+- `ruff check .` and `pytest tests/` must pass (CI runs both, Python 3.15; dev extras: `pip install -e ".[dev]"`, add `.[dev,mcp]` to run the MCP tests locally like CI).
+- Doc à jour, imposé par `tests/test_release_rules.py` : toute sous-commande CLI (`src/cti/__main__.py`), toute route REST (`src/cti/api/routes.py`, `src/cti/api/webhooks.py`) et tout outil MCP (`src/cti/api/mcp.py`) doit être documenté dans `docs/usage.md` (et la surface API/MCP aussi dans `docs/architecture.md` section 9). Alignement des surfaces : une feature exposée en REST/MCP/CLI doit exister et être documentée sur chaque surface concernée — la table `CROSS_SURFACE_FEATURES` dans `tests/test_release_rules.py` liste les features transversales connues, y ajouter toute nouvelle feature exposée sur plusieurs surfaces.
 - Work on a feature branch and open a PR against `main`. Never push to `main` or `gh-pages` directly — `gh-pages` is published only by the release workflow.
 
 ## Release checklist (mandatory on every version bump)
