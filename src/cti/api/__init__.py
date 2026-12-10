@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 
 import anyio
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import PlainTextResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .. import __version__
@@ -113,6 +113,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes.router)
     app.include_router(webhooks.router)
 
+    # Uniform error shape for the whole API: {"error": {"status", "code",
+    # "message"}} served as application/hal+json (HAL is JSON), whatever the
+    # route raised (HTTPException, unknown path 404, query validation 422).
+    from fastapi.exceptions import RequestValidationError
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    from .hal import HALResponse, error_body
+
+    _ERROR_CODES = {
+        400: "bad_request",
+        401: "unauthorized",
+        403: "forbidden",
+        404: "not_found",
+        422: "validation_error",
+        502: "upstream_error",
+        503: "unavailable",
+    }
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_exception_handler(request, exc):
+        code = _ERROR_CODES.get(exc.status_code, "error")
+        return HALResponse(
+            error_body(exc.status_code, code, str(exc.detail)), status_code=exc.status_code
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_exception_handler(request, exc):
+        return HALResponse(
+            error_body(422, "validation_error", "invalid or missing query parameters"),
+            status_code=422,
+        )
+
     mcp_app = None
     try:
         from .mcp import build_mcp_app
@@ -138,8 +170,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     try:
                         check_token(request, token)
                     except HTTPException as exc:
-                        response = JSONResponse(
-                            {"detail": exc.detail}, status_code=exc.status_code
+                        from .hal import HALResponse, error_body
+
+                        response = HALResponse(
+                            error_body(exc.status_code, "unauthorized", str(exc.detail)),
+                            status_code=exc.status_code,
                         )
                         await response(scope, receive, send)
                         return

@@ -1,4 +1,12 @@
-"""REST routes (FR-7, FR-8): read endpoints, inventory reload, snapshot trigger."""
+"""REST routes (FR-7, FR-8): HAL/HATEOAS API (application/hal+json).
+
+Single response format: HAL. GET / is the entry point; every resource carries
+_links (self + related + actions with their HTTP method); clients only follow
+links, never build URLs. Uniform query conventions on collections:
+limit/offset (pagination with next/prev links), sort=-<field>, fields=a,b,c.
+Errors share one shape: {"error": {"status", "code", "message"}}.
+GET /metrics stays Prometheus text (observability endpoint, not part of HAL).
+"""
 
 from __future__ import annotations
 
@@ -7,27 +15,81 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .. import __version__, queries
 from ..db.models import Alert, Asset, Match, Vulnerability, utcnow
 from ..metrics import get_metrics, record_db_gauges
 from ..scheduler import reload_inventory as reload_inventory_full
 from .auth import require_token
+from .hal import (
+    HALResponse,
+    apply_sort_fields,
+    collection_body,
+    link,
+    page_info,
+    page_links,
+    resource,
+    self_link,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 
+def _base(request: Request) -> str:
+    return str(request.base_url).rstrip("/")
+
+
+@router.get("/", include_in_schema=False)
+def root(request: Request) -> HALResponse:
+    """API entry point (HATEOAS): the starting links. Clients follow _links only."""
+    base = _base(request)
+    return HALResponse(
+        resource(
+            {"name": "cti-vuln-monit", "version": __version__},
+            {
+                "self": self_link(request),
+                "health": link(f"{base}/v1/health"),
+                "version": link(f"{base}/v1/version"),
+                "vulnerabilities": link(f"{base}/v1/vulnerabilities"),
+                "assets": link(f"{base}/v1/assets"),
+                "alerts": link(f"{base}/v1/alerts"),
+                "metrics": link(f"{base}/metrics"),
+                "inventory:reload": link(
+                    f"{base}/v1/inventory/reload",
+                    method="POST",
+                    title="hot-reload the Tier A inventory and re-correlate",
+                ),
+                "admin:snapshot": link(
+                    f"{base}/v1/admin/snapshot",
+                    method="POST",
+                    title="snapshot SQLite to Object Storage",
+                ),
+                "admin:test-notifications": link(
+                    f"{base}/v1/admin/test-notifications",
+                    method="POST",
+                    title="send one test SMS and one test email",
+                ),
+            },
+        )
+    )
+
+
 @router.get("/v1/health")
-def health() -> dict:
+def health(request: Request) -> HALResponse:
     """Unauthenticated liveness probe."""
-    return {"status": "ok"}
+    return HALResponse(
+        resource(
+            {"status": "ok"},
+            {"self": self_link(request), "root": link(_base(request) + "/")},
+        )
+    )
 
 
 @router.get("/v1/version")
-def version(request: Request) -> dict:
+def version(request: Request) -> HALResponse:
     """Unauthenticated version report: app code, deployed image tag, Helm chart.
 
     app = cti.__version__ (single source: src/cti/__init__.py, also read by
@@ -36,11 +98,16 @@ def version(request: Request) -> dict:
     .Chart.Version.
     """
     settings = request.app.state.settings
-    return {
-        "app": __version__,
-        "image": settings.image_tag or "unknown",
-        "chart": settings.chart_version or "unknown",
-    }
+    return HALResponse(
+        resource(
+            {
+                "app": __version__,
+                "image": settings.image_tag or "unknown",
+                "chart": settings.chart_version or "unknown",
+            },
+            {"self": self_link(request), "root": link(_base(request) + "/")},
+        )
+    )
 
 
 @router.get("/v1/vulnerabilities", dependencies=[Depends(require_token)])
@@ -53,9 +120,11 @@ def list_vulnerabilities(
     priority: str | None = None,
     confirmed_only: bool = True,
     since: datetime | None = None,
+    sort: str | None = None,
+    fields: str | None = None,
     limit: int = Query(default=50, le=200),
     offset: int = Query(default=0, ge=0),
-) -> list[dict]:
+) -> HALResponse:
     """List vulnerabilities with advanced filters (FR-7, issue #10).
 
     asset: only CVEs matched against this asset name (Match join).
@@ -63,6 +132,7 @@ def list_vulnerabilities(
     confirmed_only (issue #36, default True): with the asset/priority filters,
     exclude unconfirmed keyword-only matches (candidates, "no inventory match").
     since: only vulnerabilities updated after this ISO timestamp.
+    Uniform conventions: sort=-updated_at, fields=cve_id,cvss_score, limit/offset.
     """
     session = request.app.state.session_factory()
     try:
@@ -96,20 +166,43 @@ def list_vulnerabilities(
                 if confirmed_only:
                     query = query.where(Alert.kind == "alert")
             query = query.distinct()
+        total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
         query = query.order_by(Vulnerability.id.desc()).limit(limit).offset(offset)
-        return [
-            {
-                "cve_id": v.cve_id,
-                "title": v.title,
-                "cvss_score": v.cvss_score,
-                "epss_score": v.epss_score,
-                "kev": v.kev,
-                "certfr_alert": v.certfr_alert,
-                "http_exploitable": v.http_exploitable,
-                "updated_at": v.updated_at,
-            }
+        items = [
+            resource(
+                {
+                    "cve_id": v.cve_id,
+                    "title": v.title,
+                    "cvss_score": v.cvss_score,
+                    "epss_score": v.epss_score,
+                    "kev": v.kev,
+                    "certfr_alert": v.certfr_alert,
+                    "http_exploitable": v.http_exploitable,
+                    "updated_at": v.updated_at,
+                },
+                {
+                    "self": link(
+                        f"{_base(request)}/v1/vulnerabilities?cve_id={v.cve_id}"
+                    ),
+                    "collection": link(f"{_base(request)}/v1/vulnerabilities"),
+                },
+            )
             for v in session.scalars(query)
         ]
+        items = apply_sort_fields(items, sort, fields)
+        base = _base(request)
+        return HALResponse(
+            collection_body(
+                "vulnerabilities",
+                items,
+                {
+                    "self": self_link(request),
+                    **page_links(request, total, limit, offset),
+                    "root": link(f"{base}/"),
+                },
+                page_info(total, limit, offset),
+            )
+        )
     finally:
         session.close()
 
@@ -117,12 +210,68 @@ def list_vulnerabilities(
 @router.get("/v1/assets", dependencies=[Depends(require_token)])
 def list_assets(
     request: Request,
+    sort: str | None = None,
+    fields: str | None = None,
     limit: int = Query(default=50, le=200),
     offset: int = Query(default=0, ge=0),
-) -> list[dict]:
+) -> HALResponse:
     session = request.app.state.session_factory()
     try:
-        return queries.list_assets(session, limit=limit, offset=offset)
+        total = (
+            session.scalar(
+                select(func.count()).select_from(Asset).where(Asset.active.is_(True))
+            )
+            or 0
+        )
+        items = [
+            resource(
+                a,
+                {
+                    "self": link(f"{_base(request)}/v1/assets/{a['name']}"),
+                    "alerts": link(f"{_base(request)}/v1/alerts?asset={a['name']}"),
+                    "collection": link(f"{_base(request)}/v1/assets"),
+                },
+            )
+            for a in queries.list_assets(session, limit=limit, offset=offset)
+        ]
+        items = apply_sort_fields(items, sort, fields)
+        base = _base(request)
+        return HALResponse(
+            collection_body(
+                "assets",
+                items,
+                {
+                    "self": self_link(request),
+                    **page_links(request, total, limit, offset),
+                    "root": link(f"{base}/"),
+                },
+                page_info(total, limit, offset),
+            )
+        )
+    finally:
+        session.close()
+
+
+@router.get("/v1/assets/{asset_name}", dependencies=[Depends(require_token)])
+def get_asset(request: Request, asset_name: str) -> HALResponse:
+    """One inventory asset (HAL resource) with its alert collection link."""
+    session = request.app.state.session_factory()
+    try:
+        assets = [a for a in queries.list_assets(session, limit=10000) if a["name"] == asset_name]
+        if not assets:
+            raise HTTPException(status_code=404, detail=f"unknown asset {asset_name!r}")
+        base = _base(request)
+        return HALResponse(
+            resource(
+                assets[0],
+                {
+                    "self": self_link(request),
+                    "collection": link(f"{base}/v1/assets"),
+                    "alerts": link(f"{base}/v1/alerts?asset={asset_name}"),
+                    "root": link(f"{base}/"),
+                },
+            )
+        )
     finally:
         session.close()
 
@@ -131,126 +280,193 @@ def list_assets(
 def list_alerts(
     request: Request,
     priority: str | None = None,
+    asset: str | None = None,
     confirmed_only: bool = True,
     acknowledged: bool | None = None,
+    sort: str | None = None,
+    fields: str | None = None,
     limit: int = Query(default=50, le=200),
     offset: int = Query(default=0, ge=0),
-) -> list[dict]:
+) -> HALResponse:
     """Active alerts. confirmed_only (issue #36, default True) excludes
     candidate alerts (unconfirmed keyword-only matches); pass
     confirmed_only=false to include them (kind="candidate"). acknowledged=true
-    returns only acknowledged alerts, false only unacknowledged ones."""
+    returns only acknowledged alerts, false only unacknowledged ones.
+    Uniform conventions: sort=-created_at, fields=id,cve_id, limit/offset."""
     session = request.app.state.session_factory()
     try:
-        return queries.list_alerts(
-            session,
-            priority=priority,
-            confirmed_only=confirmed_only,
-            acknowledged=acknowledged,
-            limit=limit,
-            offset=offset,
+        total = session.scalar(
+            select(func.count())
+            .select_from(Alert)
+            .where(Alert.superseded_by.is_(None))
+            .where(Alert.kind == "alert" if confirmed_only else True)
+        ) or 0
+        items = [
+            resource(
+                a,
+                {
+                    "self": link(f"{_base(request)}/v1/alerts/{a['id']}"),
+                    "ack": link(
+                        f"{_base(request)}/v1/alerts/{a['id']}/ack",
+                        method="POST",
+                        title="acknowledge this alert",
+                    ),
+                    "collection": link(f"{_base(request)}/v1/alerts"),
+                },
+            )
+            for a in queries.list_alerts(
+                session,
+                priority=priority,
+                asset=asset,
+                confirmed_only=confirmed_only,
+                acknowledged=acknowledged,
+                limit=limit,
+                offset=offset,
+            )
+        ]
+        items = apply_sort_fields(items, sort, fields)
+        base = _base(request)
+        return HALResponse(
+            collection_body(
+                "alerts",
+                items,
+                {
+                    "self": self_link(request),
+                    **page_links(request, total, limit, offset),
+                    "root": link(f"{base}/"),
+                },
+                page_info(total, limit, offset),
+            )
         )
     finally:
         session.close()
 
 
 @router.get("/v1/alerts/{alert_id}", dependencies=[Depends(require_token)])
-def get_alert(request: Request, alert_id: int) -> dict:
-    """Alert detail with its notification history (FR-7, issue #10)."""
+def get_alert(request: Request, alert_id: int) -> HALResponse:
+    """Alert detail (HAL resource) with its notification history, the embedded
+    asset and vulnerability, and the ack action (FR-7, issue #10)."""
     session = request.app.state.session_factory()
     try:
         detail = queries.get_alert_detail(session, alert_id)
         if detail is None:
             raise HTTPException(status_code=404, detail="alert not found")
-        return detail
+        base = _base(request)
+        links = {
+            "self": self_link(request),
+            "collection": link(f"{base}/v1/alerts"),
+            "root": link(f"{base}/"),
+        }
+        embedded = {}
+        if detail.get("asset"):
+            links["asset"] = link(f"{base}/v1/assets/{detail['asset']}")
+            embedded["asset"] = {"name": detail["asset"]}
+        if detail.get("cve_id"):
+            links["vulnerability"] = link(f"{base}/v1/vulnerabilities?cve_id={detail['cve_id']}")
+            embedded["vulnerability"] = {
+                "cve_id": detail["cve_id"],
+                "cvss_score": detail.get("cvss_score"),
+            }
+        if detail.get("superseded_by") is None:
+            links["ack"] = link(
+                f"{base}/v1/alerts/{alert_id}/ack", method="POST", title="acknowledge this alert"
+            )
+        return HALResponse(resource(detail, links, embedded or None))
     finally:
         session.close()
 
 
 @router.post("/v1/alerts/{alert_id}/ack", dependencies=[Depends(require_token)])
-def ack_alert(alert_id: int, request: Request, payload: dict | None = None) -> dict:
-    """Acknowledge an active alert. The alert stays active and in history, but
-    is flagged (acknowledged_at/acknowledged_by) and is never re-notified at the
-    same or a lower priority; an escalation still supersedes it and notifies
-    (FR-6). Optional JSON body: {"by": "<operator>"}."""
+def ack_alert(alert_id: int, request: Request, payload: dict | None = None) -> HALResponse:
+    """Acknowledge an active alert (FR-6: never re-notified at same/lower priority)."""
     session = request.app.state.session_factory()
     try:
         alert = session.scalar(
             select(Alert).where(Alert.id == alert_id, Alert.superseded_by.is_(None))
         )
         if alert is None:
-            raise HTTPException(status_code=404, detail="active alert not found")
+            raise HTTPException(status_code=404, detail="no active alert with this id")
+        by = ((payload or {}).get("by") or "api")[:64]
         alert.acknowledged_at = utcnow()
-        alert.acknowledged_by = str((payload or {}).get("by") or "api")[:64]
+        alert.acknowledged_by = by
         session.commit()
         get_metrics().inc_counter("cti_admin_actions_total", {"action": "alert_ack"})
-        match = session.get(Match, alert.match_id)
-        vuln = session.get(Vulnerability, match.vulnerability_id) if match else None
-        asset = session.get(Asset, match.asset_id) if match else None
-        return {
-            "id": alert.id,
-            "priority": alert.priority,
-            "kind": alert.kind,
-            "acknowledged_at": alert.acknowledged_at,
-            "acknowledged_by": alert.acknowledged_by,
-            "cve_id": vuln.cve_id if vuln else None,
-            "asset": asset.name if asset else None,
-        }
+        base = _base(request)
+        return HALResponse(
+            resource(
+                {
+                    "id": alert.id,
+                    "acknowledged_at": alert.acknowledged_at,
+                    "acknowledged_by": alert.acknowledged_by,
+                },
+                {
+                    "self": link(str(request.url), method="POST"),
+                    "alert": link(f"{base}/v1/alerts/{alert_id}"),
+                    "collection": link(f"{base}/v1/alerts"),
+                },
+            )
+        )
     finally:
         session.close()
 
 
 @router.post("/v1/inventory/reload", dependencies=[Depends(require_token)])
-def reload_inventory(request: Request) -> dict:
+def reload_inventory(request: Request) -> HALResponse:
     """Hot-reload the Tier A inventory and re-correlate all known CVEs (FR-4).
 
-    Assets are upserted, every vulnerability is re-matched against the new
-    inventory, alerts whose match no longer applies are superseded, and
-    priority/dispatch is re-evaluated (FR-6 dedup: only new or escalated
-    alerts notify).
+    Re-reads the mounted inventory.yaml, upserts assets, re-matches the scoped
+    vulnerabilities, supersedes alerts whose match no longer applies, and
+    re-evaluates priority/dispatch (FR-6 dedup: only new or escalated alerts
+    notify).
     """
-    settings = request.app.state.settings
     session = request.app.state.session_factory()
     try:
-        result = reload_inventory_full(session, settings)
+        # reload_inventory_full takes db.write_lock internally: do not wrap it again.
+        result = reload_inventory_full(session, request.app.state.settings)
         session.commit()
         get_metrics().inc_counter("cti_admin_actions_total", {"action": "inventory_reload"})
-        return result
+        base = _base(request)
+        return HALResponse(
+            resource(
+                result,
+                {
+                    "self": link(str(request.url), method="POST"),
+                    "assets": link(f"{base}/v1/assets"),
+                    "alerts": link(f"{base}/v1/alerts"),
+                    "root": link(f"{base}/"),
+                },
+            )
+        )
     finally:
         session.close()
 
 
 @router.get("/metrics", dependencies=[Depends(require_token)])
 def metrics(request: Request) -> PlainTextResponse:
-    """Prometheus text exposition: DB gauges + in-process business metrics (NFR-4).
-
-    Requires the bearer token (FR-7): the metrics reveal internal posture
-    (alert counts, versions, API routes). The Cockpit push is outbound and
-    does not use this endpoint.
-    """
+    """Prometheus text exposition (observability endpoint, outside HAL)."""
     registry = get_metrics()
     record_db_gauges(registry, request.app.state.session_factory)
     return PlainTextResponse(registry.render_prometheus(), media_type="text/plain; version=0.0.4")
 
 
 @router.post("/v1/admin/test-notifications", dependencies=[Depends(require_token)])
-def test_notifications(request: Request) -> dict:
-    """Send one test SMS and one test email through the configured channels.
-
-    Operator smoke test: verifies credentials, relays and routing. Returns
-    per-channel results; a failing channel is reported (status "failed") but
-    does not fail the request or block the other channel.
-    """
+def test_notifications(request: Request) -> HALResponse:
     from ..notify import dispatcher
 
     settings = request.app.state.settings
     result = dispatcher.send_test_notifications(settings)
     get_metrics().inc_counter("cti_admin_actions_total", {"action": "test_notifications"})
-    return result
+    base = _base(request)
+    return HALResponse(
+        resource(
+            result,
+            {"self": link(str(request.url), method="POST"), "root": link(f"{base}/")},
+        )
+    )
 
 
 @router.post("/v1/admin/snapshot", dependencies=[Depends(require_token)])
-def admin_snapshot(request: Request) -> dict:
+def admin_snapshot(request: Request) -> HALResponse:
     """Trigger a SQLite snapshot to Object Storage (used by the daily CronJob)."""
     from ..storage.snapshots import snapshot_sqlite
 
@@ -265,4 +481,10 @@ def admin_snapshot(request: Request) -> dict:
         logger.exception("snapshot failed")
         raise HTTPException(status_code=502, detail="snapshot failed") from None
     get_metrics().inc_counter("cti_admin_actions_total", {"action": "snapshot"})
-    return {"snapshot": key}
+    base = _base(request)
+    return HALResponse(
+        resource(
+            {"snapshot": key},
+            {"self": link(str(request.url), method="POST"), "root": link(f"{base}/")},
+        )
+    )

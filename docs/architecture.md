@@ -429,12 +429,26 @@ Write-lock discipline (0.24.1): even in the single-pod design, several writers s
 
 ## 9. API and MCP surface
 
-REST (versioned under /v1, bearer-token auth):
+REST — **HAL (`application/hal+json`) is the single response format** (HATEOAS):
+`GET /` is the public entry point and returns the starting `_links`; every
+resource carries `_links` (self + related + actions with their HTTP `method`),
+related resources are embedded in `_embedded`, and clients never build URLs
+themselves. Collections share uniform query conventions: `limit`/`offset`
+(pagination with `next`/`prev` links and a `page` object), `sort=-<field>`,
+`fields=a,b,c`. Errors share one shape: `{"error": {"status", "code",
+"message"}}` with a coherent HTTP status (401/404/422/502/503). Versioning stays
+under `/v1` (no version in the URL beyond that; breaking changes bump the app
+version, deprecations are announced in links and headers); the media type is
+negotiated by content negotiation (`application/hal+json`). `GET /metrics`
+stays Prometheus text (observability, outside HAL).
 
-- GET /v1/vulnerabilities — filters: cve_id, kev, http_exploitable, asset, priority, confirmed_only (issue #36, default true: asset/priority filters only consider confirmed matches/alerts), since, limit/offset
-- GET /v1/assets — inventory listing with match counts, including `unconfirmed_candidates` per asset
-- GET /v1/alerts — active alerts with `kind` (alert|candidate), reasons and ack state; `confirmed_only` (issue #36, default true) excludes candidate alerts; `confirmed_only=false` lists them too; `acknowledged=true|false` filters on the ack flag
-- POST /v1/alerts/{alert_id}/ack — acknowledge an active alert (body optional `{"by": "..."}`); 404 if no active alert with this id
+- GET / — public entry point: starting links (health, version, vulnerabilities, assets, alerts, metrics, and the POST actions inventory:reload, admin:snapshot, admin:test-notifications)
+- GET /v1/vulnerabilities — filters: cve_id, kev, http_exploitable, asset, priority, confirmed_only (issue #36, default true: asset/priority filters only consider confirmed matches/alerts), since; conventions sort/fields/limit/offset; HAL collection `_embedded.vulnerabilities`
+- GET /v1/assets — inventory collection `_embedded.assets` with match counts, including `unconfirmed_candidates` per asset; item `_links.self` points to the detail resource
+- GET /v1/assets/{asset_name} — one asset resource (404 uniform error if unknown), with `alerts` related link
+- GET /v1/alerts — active alerts collection `_embedded.alerts` with `kind` (alert|candidate), reasons and ack state; filters `confirmed_only` (issue #36, default true), `acknowledged=true|false`, `priority`, `asset`; each item links to its detail (`_links.self`) and its ack action (`_links.ack`, method POST)
+- GET /v1/alerts/{alert_id} — alert resource: `_links` self/collection/asset/vulnerability/ack (POST), `_embedded` asset + vulnerability, notification history in the body
+- POST /v1/alerts/{alert_id}/ack — acknowledge an active alert (body optional `{"by": "..."}`); 404 if no active alert with this id; HAL response with `self` (method POST) + `alert` link
 - GET /v1/health, GET /v1/version — public (liveness + version report: app from `src/cti/__init__.py`, image = CTI_IMAGE_TAG = chart `.Chart.AppVersion`, chart = CTI_CHART_VERSION = `.Chart.Version`)
 - GET /metrics — bearer token required since 0.22.1 (the metrics reveal internal posture: alert counts, versions, API routes); the Cockpit push is outbound and does not use it
 - POST /v1/inventory/reload — reload inventory.yaml without restart and re-correlate the scoped CVEs (existing matches, last `CTI_REMATCH_WINDOW_DAYS` = 30 days, KEV/CERT-FR flagged; `0` = full), returning counts; scoped to stay inside the API gateway timeout on large DBs
@@ -446,6 +460,9 @@ MCP (read-only tools, same token auth):
 - get_version: app / image / chart versions of the running instance
 - query_vulnerabilities: filter by CVE ID, asset name, priority, or recency; returns matches with priority reasons and AI summaries
 - get_asset_exposure(asset_name, confirmed_only=true): known vulnerable packages/runtimes for an asset; issue #36 — unconfirmed keyword-only matches are excluded from `alerts` by default and only counted in `unconfirmed_candidates`; pass `confirmed_only=false` to list them as `kind="candidate"` entries
+- list_assets(limit=50, offset=0): Tier A inventory assets with match/candidate counts (same as GET /v1/assets)
+- list_alerts(priority="", asset="", confirmed_only=true, acknowledged=None, limit=50, offset=0): active alerts (same as GET /v1/alerts)
+- get_alert(alert_id): one alert with match, CVE, asset and notification history (same as GET /v1/alerts/{alert_id})
 - get_alert_history: past alerts and notifications for an asset or CVE (includes ack state)
 - acknowledge_alert(alert_id, by=""): acknowledge an active alert (same as POST /v1/alerts/{id}/ack); the alert is never re-notified at the same or lower priority, an escalation still notifies
 - reload_inventory: administrative reload (scoped re-correlation, same as the REST endpoint)
