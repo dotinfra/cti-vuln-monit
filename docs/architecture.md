@@ -325,7 +325,8 @@ Claude Desktop / MCP client configuration example:
 }
 ```
 Exposed tools: `query_vulnerabilities`, `get_asset_exposure`,
-`get_alert_history`, `reload_inventory`, `list_sources`, `get_connector_log`.
+`get_alert_history`, `reload_inventory`, `list_sources`, `get_connector_log`,
+`list_assets`, `list_alerts`, `get_alert`.
 
 Each pipeline run captures the log records emitted by a connector while it
 fetches and stores them as one file per connector on the bucket
@@ -593,6 +594,7 @@ cti-vuln-monit/
   docs/                # prd.md, architecture.md
   src/cti/
     __main__.py        # CLI: serve | run [--sources] | digest | snapshot | rebuild | archive-consolidate | bump-version [--check] | reload-inventory [--window-days N] (alias: rematch) | ack
+    | assets | alerts | alert
     versioning.py      # dev tooling: keep pyproject/__init__/Chart.yaml/architecture.md versions aligned (checked by bump-version --check)
     config.py          # pydantic-settings
     db/                # __init__.py (engine, SQLite WAL pragmas), models.py

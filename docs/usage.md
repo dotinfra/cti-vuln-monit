@@ -144,7 +144,10 @@ MCP client configuration:
 
 Tools: `get_version()`, `query_vulnerabilities(cve_id, limit)`,
 `get_asset_exposure(asset_name, confirmed_only=true)`,
-`get_alert_history(cve_id)`, `acknowledge_alert(alert_id, by="")`,
+`list_assets(limit=50, offset=0)`,
+`list_alerts(priority="", confirmed_only=true, acknowledged=None, limit=50, offset=0)`,
+`get_alert(alert_id)`, `get_alert_history(cve_id)`,
+`acknowledge_alert(alert_id, by="")`,
 `list_sources()`, `get_connector_log(source, max_lines=200)`,
 `reload_inventory()`, `test_notifications()`
 (sends one test SMS + one test email, returns per-channel results).
@@ -286,6 +289,12 @@ python -m cti reload-inventory --window-days 7  # restrict the re-correlation to
 # gateway timeout) — the HTTP reload stays scoped to recent/matched/flagged CVEs:
 kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti reload-inventory
 kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti ack 42 --by nicolas
+python -m cti assets                 # list inventory assets with match counts (same as GET /v1/assets)
+python -m cti alerts                 # active alerts (same as GET /v1/alerts)
+python -m cti alerts --priority P1   # only P1
+python -m cti alerts --candidates    # include unconfirmed keyword-only candidates
+python -m cti alerts --unacknowledged  # only unacknowledged alerts
+python -m cti alert 42               # one alert with notification history (same as GET /v1/alerts/42)
 ```
 
 After an inventory change in production: `helm upgrade` (the `checksum/config`
