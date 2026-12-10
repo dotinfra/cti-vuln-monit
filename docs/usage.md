@@ -142,11 +142,14 @@ MCP client configuration:
 }
 ```
 
-Tools: `query_vulnerabilities(cve_id, limit)`,
+Tools: `get_version()`, `query_vulnerabilities(cve_id, limit)`,
 `get_asset_exposure(asset_name, confirmed_only=true)`,
 `get_alert_history(cve_id)`, `acknowledge_alert(alert_id, by="")`,
+`list_sources()`, `get_connector_log(source, max_lines=200)`,
 `reload_inventory()`, `test_notifications()`
 (sends one test SMS + one test email, returns per-channel results).
+`list_sources()` / `get_connector_log()` inspect the ingestion connectors and
+their captured logs on the bucket (`logs/<source>.log`).
 
 To acknowledge an alert: `POST /v1/alerts/{id}/ack` with the bearer token
 (optional body `{"by": "nicolas"}`), or the MCP `acknowledge_alert` tool.
