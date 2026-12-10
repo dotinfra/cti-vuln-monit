@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#141">1.4.1</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#140">1.4.0</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#131">1.3.1</a>
@@ -212,6 +214,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="141">1.4.1</h3>
+<p>CLI + docs for alert acknowledgment: new <code>python -m cti ack &lt;alert_id&gt; [--by &lt;name&gt;]</code> subcommand (same effect as <code>POST /v1/alerts/{id}/ack</code>, run in the pod against the production SQLite; exit 1 when no active alert has this id), documented in <code>usage.md</code> together with the REST and MCP forms (dedicated "Acknowledge an alert" section with curl / kubectl exec / MCP examples and the ack semantics: flagged in history, never re-notified at same/lower priority, escalation still notifies).</p>
 <h3 id="140">1.4.0</h3>
 <p>Alert acknowledgment + AI false-positive filter. <code>alerts</code> gains <code>acknowledged_at</code> / <code>acknowledged_by</code> (additive columns, auto-migrated on existing databases); new <code>POST /v1/alerts/{alert_id}/ack</code> (bearer token, optional <code>{"by": "..."}</code> body) and MCP <code>acknowledge_alert(alert_id, by="")</code>; <code>GET /v1/alerts</code> exposes the ack state and an <code>acknowledged=true|false</code> filter. An acknowledged alert stays active and in history but is never re-notified at the same or lower priority — an escalation still supersedes it and notifies (FR-6). On the triage side, a confident (<code>confidence &gt;= 0.8</code>) <code>relevant=false</code> verdict from the AI analyzer now downgrades a would-be P2 confirmed match to P3: the active alert is self-superseded (history kept), no new alert is created, nothing is notified (metric <code>cti_ai_false_positives_total{asset}</code>); KEV/CERT-FR and all P1 signals are never downgraded. The verdict is content-hash cached, so a re-ingested CVE keeps its downgrade.</p>
 <h3 id="131">1.3.1</h3>
