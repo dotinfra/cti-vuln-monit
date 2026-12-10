@@ -179,7 +179,7 @@ Changelog: 0.2 — adds Mistral AI analysis service (FR-11), data tier policy (F
 </ul>
 <h2 id="6-functional-requirements">6. Functional requirements</h2>
 <ul>
-<li>FR-1 Source connectors (poll-based): NVD API 2.0 (new/modified CVEs), CISA KEV catalog (JSON), FIRST EPSS scores (API), OSV.dev (package-level advisories, all languages), CERT-FR RSS feeds (alertes, avis, bulletins).</li>
+<li>FR-1 Source connectors (poll-based): NVD API 2.0 (new/modified CVEs), CISA KEV catalog (JSON), FIRST EPSS scores (API), OSV.dev (package-level advisories, all languages), CERT-FR RSS feeds (alertes, avis, bulletins), Ubuntu CVE tracker (ubuntu.com/security, per-release package statuses).</li>
 <li>FR-2 Normalization: merge records from all sources into a canonical vulnerability entry, deduplicate on CVE identifiers and GHSA aliases, keep per-source attribution and raw payloads.</li>
 <li>FR-3 Inventory: declarative inventory, committed to the repository in the Helm chart values (tierA.inventory in deploy/helm/cti-vuln-monit/values.yaml) and deployed as a ConfigMap, describing assets: name, kind (runtime, package, appliance), identifiers (CPE, PURL, keywords), version range (SemVer, patch-level precision; exact pin <code>==x.y.z</code> recommended when the deployed version is known), exposure (internet-facing, http-service, internal), criticality, owner, optional per-asset notification overrides.</li>
 <li>FR-4 Matching: identifier- and version-range-based matching with keyword fallback and a confidence level per match. Version agreement is patch-level: the asset's declared version window (<code>version_ranges</code>, or exact <code>identifiers.versions</code> when present, which take precedence) is intersected with the CVE's affected version bounds; a CVE affecting only versions outside the deployed window is filtered out. Filtering is conservative: missing or unparseable version info never suppresses an alert.</li>
@@ -213,7 +213,7 @@ Changelog: 0.2 — adds Mistral AI analysis service (FR-11), data tier policy (F
 </ul>
 <h2 id="7-non-functional-requirements">7. Non-functional requirements</h2>
 <ul>
-<li>NFR-1 Freshness: new items ingested within 30 minutes of publication. Poll cadences: CERT-FR RSS 15 min, NVD and KEV 30 min, OSV.dev 2 h, EPSS daily.</li>
+<li>NFR-1 Freshness: new items ingested within 30 minutes of publication. Poll cadences: CERT-FR RSS 15 min, NVD, KEV and Ubuntu tracker 30 min, OSV.dev 2 h, EPSS daily.</li>
 <li>NFR-2 Reliability: failed polls retried with exponential backoff; ingestion idempotent; no data loss on re-run; loss of the volume is recoverable (snapshot restore or full rebuild).</li>
 <li>NFR-3 Security: secrets via Kubernetes Secrets (including MISTRAL_API_KEY); bearer-token auth on API and MCP; HMAC on webhooks; no admin action without authentication.</li>
 <li>NFR-4 Observability: structured JSON logs, Prometheus-format metrics, per-job and per-source freshness metrics, AI token usage metrics.</li>

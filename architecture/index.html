@@ -351,7 +351,7 @@ on a running instance. The version is configured in exactly two files:
 <tr>
 <td>Connectors</td>
 <td>httpx, feedparser</td>
-<td>Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records; return raw source records</td>
+<td>Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE tracker (ubuntu.com/security); return raw source records</td>
 </tr>
 <tr>
 <td>Normalizer</td>
@@ -569,8 +569,8 @@ excluded from exposure views and the digest by default.</p>
 <td><code>poll_certfr_minutes</code></td>
 </tr>
 <tr>
-<td><code>nvd-kev-ghsa-cveorg</code></td>
-<td>NVD, CISA KEV, GHSA, CVE.org</td>
+<td><code>nvd-kev-ghsa-cveorg-ubuntu</code></td>
+<td>NVD, CISA KEV, GHSA, CVE.org, Ubuntu tracker</td>
 <td>every <code>CTI_POLL_NVD_MINUTES</code> (default 30 min)</td>
 <td><code>poll_nvd_minutes</code></td>
 </tr>
@@ -923,7 +923,7 @@ excluded from exposure views and the digest by default.</p>
     versioning.py      # dev tooling: keep pyproject/__init__/Chart.yaml/architecture.md versions aligned (checked by bump-version --check)
     config.py          # pydantic-settings
     db/                # __init__.py (engine, SQLite WAL pragmas), models.py
-    connectors/        # base.py, nvd.py, kev.py, epss.py, osv.py, certfr.py
+    connectors/        # base.py, nvd.py, kev.py, epss.py, osv.py, certfr.py, ghsa.py, cveorg.py, ubuntu.py
     pipeline/          # normalize.py, match.py, priority.py
     analyzer/          # mistral.py, prompts.py, budget.py, cache.py
     notify/            # dispatcher.py, email.py, sms.py
