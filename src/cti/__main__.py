@@ -1,6 +1,6 @@
 """Command-line entry point.
 
-cti serve | run | snapshot | digest | rebuild | archive-consolidate | bump-version | rematch
+cti serve | run | snapshot | digest | rebuild | archive-consolidate | bump-version | rematch | ack
 """
 
 from __future__ import annotations
@@ -71,6 +71,13 @@ def main() -> None:
         type=int,
         default=0,
         help="restrict to CVEs updated in the last N days (0 = full re-correlation, default)",
+    )
+    ack_parser = sub.add_parser(
+        "ack", help="acknowledge an active alert (same as POST /v1/alerts/{id}/ack)"
+    )
+    ack_parser.add_argument("alert_id", type=int, help="id of the active alert (see /v1/alerts)")
+    ack_parser.add_argument(
+        "--by", default="cli", help="operator recorded in acknowledged_by (default: cli)"
     )
 
     args = parser.parse_args()
@@ -171,6 +178,36 @@ def main() -> None:
         with make_session_factory(engine)() as session:
             print(reload_inventory(session, settings))
             session.commit()
+    elif args.command == "ack":
+        from sqlalchemy import select
+
+        from .config import get_settings
+        from .db import get_engine, init_db, make_session_factory
+        from .db.models import Alert, Asset, Match, Vulnerability, utcnow
+        from .metrics import get_metrics
+
+        settings = get_settings()
+        engine = get_engine(settings.sqlite_path)
+        init_db(engine)
+        with make_session_factory(engine)() as session:
+            alert = session.scalar(
+                select(Alert).where(Alert.id == args.alert_id, Alert.superseded_by.is_(None))
+            )
+            if alert is None:
+                print(f"no active alert with id {args.alert_id}")
+                raise SystemExit(1)
+            alert.acknowledged_at = utcnow()
+            alert.acknowledged_by = args.by[:64]
+            session.commit()
+            get_metrics().inc_counter("cti_admin_actions_total", {"action": "alert_ack"})
+            match = session.get(Match, alert.match_id)
+            vuln = session.get(Vulnerability, match.vulnerability_id) if match else None
+            asset = session.get(Asset, match.asset_id) if match else None
+            print(
+                f"acknowledged alert {alert.id} "
+                f"({vuln.cve_id if vuln else '?'} on {asset.name if asset else '?'}) "
+                f"by {alert.acknowledged_by} at {alert.acknowledged_at}"
+            )
 
 
 if __name__ == "__main__":

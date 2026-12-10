@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 1.4.1
+
+CLI + docs for alert acknowledgment: new `python -m cti ack <alert_id> [--by <name>]` subcommand (same effect as `POST /v1/alerts/{id}/ack`, run in the pod against the production SQLite; exit 1 when no active alert has this id), documented in `usage.md` together with the REST and MCP forms (dedicated "Acknowledge an alert" section with curl / kubectl exec / MCP examples and the ack semantics: flagged in history, never re-notified at same/lower priority, escalation still notifies).
+
+
 ### 1.4.0
 
 Alert acknowledgment + AI false-positive filter. `alerts` gains `acknowledged_at` / `acknowledged_by` (additive columns, auto-migrated on existing databases); new `POST /v1/alerts/{alert_id}/ack` (bearer token, optional `{"by": "..."}` body) and MCP `acknowledge_alert(alert_id, by="")`; `GET /v1/alerts` exposes the ack state and an `acknowledged=true|false` filter. An acknowledged alert stays active and in history but is never re-notified at the same or lower priority — an escalation still supersedes it and notifies (FR-6). On the triage side, a confident (`confidence >= 0.8`) `relevant=false` verdict from the AI analyzer now downgrades a would-be P2 confirmed match to P3: the active alert is self-superseded (history kept), no new alert is created, nothing is notified (metric `cti_ai_false_positives_total{asset}`); KEV/CERT-FR and all P1 signals are never downgraded. The verdict is content-hash cached, so a re-ingested CVE keeps its downgrade.
