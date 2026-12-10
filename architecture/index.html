@@ -605,12 +605,26 @@ excluded from exposure views and the digest by default.</p>
 <p>Scheduler placement: the default keeps the scheduler in the always-on pod (single writer on SQLite). An alternative Kubernetes-idiomatic mode runs ingestion as a CronJob (python -m cti run, one pass per invocation); it requires the RWO volume to be attached to a single pod at a time and is acceptable because ingestion cadence (minutes) does not collide with the pod's webhook writes if run outside the always-on pod's process. The final choice is an M0 decision recorded in the PRD open questions; the single-pod design is the reference.</p>
 <p>Write-lock discipline (0.24.1): even in the single-pod design, several writers share the SQLite file in one process (scheduler jobs, webhook background tasks, API/MCP handlers). Two layers prevent <code>database is locked</code> failures: (1) <code>db.write_lock</code>, a <code>threading.Lock</code> held around every long write section (<code>run_pipeline_once</code>, <code>reload_inventory</code>, <code>run_digest_once</code>, <code>process_webhook_event</code>), serializing in-pod writers — readers are never blocked (WAL); (2) <code>busy_timeout=30 s</code> on every connection (<code>get_engine</code>), so any remaining writer (in-pod short writes like the webhook ack path, or external ones like <code>kubectl exec cti rematch</code>) waits for the write lock up to 30 s instead of failing.</p>
 <h2 id="9-api-and-mcp-surface">9. API and MCP surface</h2>
-<p>REST (versioned under /v1, bearer-token auth):</p>
+<p>REST — <strong>HAL (<code>application/hal+json</code>) is the single response format</strong> (HATEOAS):
+<code>GET /</code> is the public entry point and returns the starting <code>_links</code>; every
+resource carries <code>_links</code> (self + related + actions with their HTTP <code>method</code>),
+related resources are embedded in <code>_embedded</code>, and clients never build URLs
+themselves. Collections share uniform query conventions: <code>limit</code>/<code>offset</code>
+(pagination with <code>next</code>/<code>prev</code> links and a <code>page</code> object), <code>sort=-&lt;field&gt;</code>,
+<code>fields=a,b,c</code>. Errors share one shape: <code>{"error": {"status", "code",
+"message"}}</code> with a coherent HTTP status (401/404/422/502/503). Versioning stays
+under <code>/v1</code> (no version in the URL beyond that; breaking changes bump the app
+version, deprecations are announced in links and headers); the media type is
+negotiated by content negotiation (<code>application/hal+json</code>). <code>GET /metrics</code>
+stays Prometheus text (observability, outside HAL).</p>
 <ul>
-<li>GET /v1/vulnerabilities — filters: cve_id, kev, http_exploitable, asset, priority, confirmed_only (issue #36, default true: asset/priority filters only consider confirmed matches/alerts), since, limit/offset</li>
-<li>GET /v1/assets — inventory listing with match counts, including <code>unconfirmed_candidates</code> per asset</li>
-<li>GET /v1/alerts — active alerts with <code>kind</code> (alert|candidate), reasons and ack state; <code>confirmed_only</code> (issue #36, default true) excludes candidate alerts; <code>confirmed_only=false</code> lists them too; <code>acknowledged=true|false</code> filters on the ack flag</li>
-<li>POST /v1/alerts/{alert_id}/ack — acknowledge an active alert (body optional <code>{"by": "..."}</code>); 404 if no active alert with this id</li>
+<li>GET / — public entry point: starting links (health, version, vulnerabilities, assets, alerts, metrics, and the POST actions inventory:reload, admin:snapshot, admin:test-notifications)</li>
+<li>GET /v1/vulnerabilities — filters: cve_id, kev, http_exploitable, asset, priority, confirmed_only (issue #36, default true: asset/priority filters only consider confirmed matches/alerts), since; conventions sort/fields/limit/offset; HAL collection <code>_embedded.vulnerabilities</code></li>
+<li>GET /v1/assets — inventory collection <code>_embedded.assets</code> with match counts, including <code>unconfirmed_candidates</code> per asset; item <code>_links.self</code> points to the detail resource</li>
+<li>GET /v1/assets/{asset_name} — one asset resource (404 uniform error if unknown), with <code>alerts</code> related link</li>
+<li>GET /v1/alerts — active alerts collection <code>_embedded.alerts</code> with <code>kind</code> (alert|candidate), reasons and ack state; filters <code>confirmed_only</code> (issue #36, default true), <code>acknowledged=true|false</code>, <code>priority</code>, <code>asset</code>; each item links to its detail (<code>_links.self</code>) and its ack action (<code>_links.ack</code>, method POST)</li>
+<li>GET /v1/alerts/{alert_id} — alert resource: <code>_links</code> self/collection/asset/vulnerability/ack (POST), <code>_embedded</code> asset + vulnerability, notification history in the body</li>
+<li>POST /v1/alerts/{alert_id}/ack — acknowledge an active alert (body optional <code>{"by": "..."}</code>); 404 if no active alert with this id; HAL response with <code>self</code> (method POST) + <code>alert</code> link</li>
 <li>GET /v1/health, GET /v1/version — public (liveness + version report: app from <code>src/cti/__init__.py</code>, image = CTI_IMAGE_TAG = chart <code>.Chart.AppVersion</code>, chart = CTI_CHART_VERSION = <code>.Chart.Version</code>)</li>
 <li>GET /metrics — bearer token required since 0.22.1 (the metrics reveal internal posture: alert counts, versions, API routes); the Cockpit push is outbound and does not use it</li>
 <li>POST /v1/inventory/reload — reload inventory.yaml without restart and re-correlate the scoped CVEs (existing matches, last <code>CTI_REMATCH_WINDOW_DAYS</code> = 30 days, KEV/CERT-FR flagged; <code>0</code> = full), returning counts; scoped to stay inside the API gateway timeout on large DBs</li>
@@ -622,6 +636,9 @@ excluded from exposure views and the digest by default.</p>
 <li>get_version: app / image / chart versions of the running instance</li>
 <li>query_vulnerabilities: filter by CVE ID, asset name, priority, or recency; returns matches with priority reasons and AI summaries</li>
 <li>get_asset_exposure(asset_name, confirmed_only=true): known vulnerable packages/runtimes for an asset; issue #36 — unconfirmed keyword-only matches are excluded from <code>alerts</code> by default and only counted in <code>unconfirmed_candidates</code>; pass <code>confirmed_only=false</code> to list them as <code>kind="candidate"</code> entries</li>
+<li>list_assets(limit=50, offset=0): Tier A inventory assets with match/candidate counts (same as GET /v1/assets)</li>
+<li>list_alerts(priority="", asset="", confirmed_only=true, acknowledged=None, limit=50, offset=0): active alerts (same as GET /v1/alerts)</li>
+<li>get_alert(alert_id): one alert with match, CVE, asset and notification history (same as GET /v1/alerts/{alert_id})</li>
 <li>get_alert_history: past alerts and notifications for an asset or CVE (includes ack state)</li>
 <li>acknowledge_alert(alert_id, by=""): acknowledge an active alert (same as POST /v1/alerts/{id}/ack); the alert is never re-notified at the same or lower priority, an escalation still notifies</li>
 <li>reload_inventory: administrative reload (scoped re-correlation, same as the REST endpoint)</li>
