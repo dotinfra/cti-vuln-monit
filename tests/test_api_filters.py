@@ -507,3 +507,38 @@ def test_inventory_reload_recorrelates(client):
     assert body["assets"] == 2
     expected = {"vulnerabilities", "matches", "superseded_alerts", "removed_matches", "notified"}
     assert expected <= set(body)
+
+
+# ------------------------------------------------------------- alert ack
+
+
+def test_ack_alert(client, seeded):
+    alerts = client.get("/v1/alerts", headers=AUTH).json()
+    assert alerts
+    alert_id = alerts[0]["id"]
+    assert alerts[0]["acknowledged_at"] is None
+    assert alerts[0]["acknowledged_by"] is None
+
+    r = client.post(f"/v1/alerts/{alert_id}/ack", headers=AUTH, json={"by": "nicolas"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["id"] == alert_id
+    assert body["acknowledged_by"] == "nicolas"
+    assert body["acknowledged_at"]
+
+    acked = client.get("/v1/alerts?acknowledged=true", headers=AUTH).json()
+    assert [a["id"] for a in acked] == [alert_id]
+    unacked = client.get("/v1/alerts?acknowledged=false", headers=AUTH).json()
+    assert alert_id not in [a["id"] for a in unacked]
+
+    detail = client.get(f"/v1/alerts/{alert_id}", headers=AUTH).json()
+    assert detail["acknowledged_by"] == "nicolas"
+
+
+def test_ack_alert_requires_token(client, seeded):
+    alerts = client.get("/v1/alerts", headers=AUTH).json()
+    assert client.post(f"/v1/alerts/{alerts[0]['id']}/ack").status_code == 401
+
+
+def test_ack_unknown_alert_404(client, seeded):
+    assert client.post("/v1/alerts/999999/ack", headers=AUTH).status_code == 404

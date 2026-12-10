@@ -164,9 +164,43 @@ def build_mcp_app(session_factory, settings) -> Any | None:
                             "reasons": alert.reasons,
                             "created_at": str(alert.created_at),
                             "superseded_by": alert.superseded_by,
+                            "acknowledged_at": (
+                                str(alert.acknowledged_at) if alert.acknowledged_at else None
+                            ),
+                            "acknowledged_by": alert.acknowledged_by,
                         }
                     )
             return out
+
+    @mcp.tool()
+    def acknowledge_alert(alert_id: int, by: str = "") -> dict:
+        """Acknowledge an active alert (same as POST /v1/alerts/{id}/ack): the
+        alert stays in history but is flagged and never re-notified at the same
+        or a lower priority; an escalation still notifies (FR-6)."""
+        from ..db.models import utcnow
+        from ..metrics import get_metrics
+
+        with session_factory() as session:
+            alert = session.scalar(
+                select(Alert).where(Alert.id == alert_id, Alert.superseded_by.is_(None))
+            )
+            if alert is None:
+                return {"error": f"active alert {alert_id} not found"}
+            alert.acknowledged_at = utcnow()
+            alert.acknowledged_by = (by or "mcp")[:64]
+            session.commit()
+            get_metrics().inc_counter("cti_admin_actions_total", {"action": "alert_ack"})
+            match = session.get(Match, alert.match_id)
+            vuln = session.get(Vulnerability, match.vulnerability_id) if match else None
+            asset = session.get(Asset, match.asset_id) if match else None
+            return {
+                "id": alert.id,
+                "priority": alert.priority,
+                "acknowledged_at": str(alert.acknowledged_at),
+                "acknowledged_by": alert.acknowledged_by,
+                "cve_id": vuln.cve_id if vuln else None,
+                "asset": asset.name if asset else None,
+            }
 
     @mcp.tool()
     def test_notifications() -> dict:

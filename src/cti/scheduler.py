@@ -167,10 +167,19 @@ def process_new_vulnerabilities(session, settings, vulns, specs, analyzer=None) 
             ai_result = None
             if analyzer is not None and decision.level not in ("P0", "P1"):
                 ai_result = analyzer.analyze_match(vuln, match, asset, decision)
-                if ai_result and ai_result.get("relevant"):
-                    decision = _decide(
+                if ai_result:
+                    new_decision = _decide(
                         vuln, asset, match_confirmed=confirmed, ai_analysis=ai_result
                     )
+                    if new_decision.level == "P3" and decision.level == "P2":
+                        # AI false-positive filter: confident "not relevant"
+                        # downgrades the confirmed P2 to P3 (alert superseded,
+                        # nothing notified).
+                        metrics.inc_counter(
+                            "cti_ai_false_positives_total",
+                            {"asset": asset.name if asset else "unknown"},
+                        )
+                    decision = new_decision
             alert, notify_now = apply_decision(session, match, decision, kind="alert")
             if notify_now:
                 metrics.inc_counter(

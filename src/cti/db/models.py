@@ -86,6 +86,11 @@ class Alert(Base):
     reasons: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     superseded_by: Mapped[int | None] = mapped_column(ForeignKey("alerts.id"), nullable=True)
+    # Manual acknowledgment (POST /v1/alerts/{id}/ack, MCP acknowledge_alert):
+    # the alert stays active and in history, but is flagged and never
+    # re-notified unless the priority escalates (FR-6).
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class Notification(Base):

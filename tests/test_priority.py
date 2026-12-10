@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from cti.db import get_engine, init_db, make_session_factory
-from cti.db.models import Asset, Match, Vulnerability
+from cti.db.models import Alert, Asset, Match, Vulnerability
 from cti.pipeline.priority import apply_decision, compute_priority
 
 PHP2SHELL = {
@@ -176,3 +176,91 @@ def test_deescalation_updates_reasons_without_new_notification(session):
     alert_same, notify_same = apply_decision(session, match, softer)
     assert alert_same.id == alert.id
     assert notify_same is False
+
+
+# ------------------------------------------- AI false-positive filter (P2->P3)
+
+
+def test_ai_not_relevant_downgrades_confirmed_p2_to_p3():
+    decision = compute_priority(
+        kev=False,
+        certfr_alert=False,
+        http_exploitable=False,
+        cvss_score=7.0,
+        epss_score=0.0,
+        exposure="internal",
+        match_confirmed=True,
+        ai_analysis={"relevant": False, "http_exploitable": False, "confidence": 0.9},
+    )
+    assert decision.level == "P3"
+    assert decision.reasons[0] == "AI: not relevant for this asset"
+
+
+def test_ai_not_relevant_low_confidence_stays_p2():
+    decision = compute_priority(
+        kev=False,
+        certfr_alert=False,
+        http_exploitable=False,
+        cvss_score=7.0,
+        epss_score=0.0,
+        exposure="internal",
+        match_confirmed=True,
+        ai_analysis={"relevant": False, "http_exploitable": False, "confidence": 0.5},
+    )
+    assert decision.level == "P2"
+
+
+def test_ai_not_relevant_never_downgrades_kev_signal():
+    decision = compute_priority(
+        **PHP2SHELL,
+        ai_analysis={"relevant": False, "http_exploitable": False, "confidence": 0.99},
+    )
+    assert decision.level == "P0"  # KEV + internet-facing + confirmed: P0 branch first
+
+
+def test_apply_decision_ai_downgrade_supersedes_without_notify(session):
+    from cti.pipeline.priority import PriorityDecision
+
+    match = Match(
+        vulnerability_id=session.scalar(select(Vulnerability.id)),
+        asset_id=session.scalar(select(Asset.id)),
+    )
+    session.add(match)
+    session.flush()
+    alert, notify = apply_decision(
+        session,
+        match,
+        compute_priority(
+            kev=False,
+            certfr_alert=False,
+            http_exploitable=False,
+            cvss_score=7.0,
+            epss_score=0.0,
+            exposure="internal",
+            match_confirmed=True,
+        ),
+    )
+    assert alert.priority == "P2"
+    assert notify is True
+    session.flush()
+
+    downgraded, notify2 = apply_decision(
+        session, match, PriorityDecision("P3", ["AI: not relevant for this asset"]), kind="alert"
+    )
+    assert notify2 is False
+    assert downgraded.id == alert.id
+    assert downgraded.superseded_by == downgraded.id  # self-supersede: out of the active set
+    active = session.scalar(
+        select(Alert).where(Alert.match_id == match.id, Alert.superseded_by.is_(None))
+    )
+    assert active is None
+    # a later re-ingestion with the same (cached) AI verdict stays downgraded:
+    # P3 again -> no new alert, no notification
+    alert3, notify3 = apply_decision(
+        session, match, PriorityDecision("P3", ["AI: not relevant for this asset"]), kind="alert"
+    )
+    assert notify3 is False
+    active = session.scalar(
+        select(Alert).where(Alert.match_id == match.id, Alert.superseded_by.is_(None))
+    )
+    assert active is None
