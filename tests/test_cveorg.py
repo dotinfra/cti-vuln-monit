@@ -153,3 +153,22 @@ def test_cveorg_failed_commit_is_retried_next_run():
     records = conn.fetch()
     assert records == []
     assert conn.cursor == "c0"
+
+
+def test_cveorg_failed_cve_detail_does_not_advance_cursor_past_commit():
+    """A CVE detail fetch that fails (cveawg 429/5xx) must not be lost: the
+    cursor stops before the commit that referenced it, so the next run retries
+    that commit instead of silently skipping the CVE forever."""
+    client = MagicMock()
+    client.get.side_effect = [
+        _mock_response([{"sha": "c2"}, {"sha": "c1"}]),
+        _commit_detail("CVE-2026-111111"),  # c1 (oldest first)
+        _commit_detail("CVE-2026-222222"),  # c2
+        _mock_response({}, status_code=500),  # detail of CVE-2026-111111 fails
+        _cve_detail("CVE-2026-222222"),
+    ]
+    conn = CveOrgConnector(client)
+    conn.cursor = "c0"
+    records = conn.fetch()
+    assert [r.external_id for r in records] == ["CVE-2026-222222"]
+    assert conn.cursor == "c0"  # c1 not advanced past: retried on the next run

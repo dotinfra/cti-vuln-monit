@@ -277,38 +277,100 @@ def _ghsa(session: Session, record) -> list[Vulnerability]:
     return out
 
 
+def _cna_metrics_cvss(metrics) -> tuple[float, str]:
+    """Best CVSS from a CVE Record v5 CNA metrics list ([{"cvssV3_1": {...}}]),
+    also accepting the NVD-style dict ({"cvssMetricV31": [...]})."""
+    best = (0.0, "")
+    entries = metrics.values() if isinstance(metrics, dict) else (metrics or [])
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        for key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
+            for metric in entry.get(key, []) or []:
+                data = metric.get("cvssData", {}) or metric
+                if data.get("baseScore") is not None and float(data["baseScore"]) > best[0]:
+                    best = (float(data["baseScore"]), data.get("vectorString", ""))
+        for key in ("cvssV4_0", "cvssV3_1", "cvssV3_0", "cvssV2_0"):
+            data = entry.get(key)
+            if isinstance(data, dict) and data.get("baseScore") is not None:
+                if float(data["baseScore"]) > best[0]:
+                    best = (float(data["baseScore"]), data.get("vectorString", ""))
+    return best
+
+
+def _cna_affected(affected) -> list[dict]:
+    """CVE Record v5 containers.cna.affected -> the same shape as _nvd_affected()
+    so the matching engine can correlate CPE vendor/product and version bounds."""
+    out = []
+    for entry in affected or []:
+        if not isinstance(entry, dict):
+            continue
+        ranges = []
+        for v in entry.get("versions", []) or []:
+            if not isinstance(v, dict) or v.get("status") != "affected":
+                continue
+            bounds = {}
+            if v.get("version"):
+                bounds["versionStartIncluding"] = v["version"]
+            if v.get("lessThan"):
+                bounds["versionEndExcluding"] = v["lessThan"]
+            if v.get("lessThanOrEqual"):
+                bounds["versionEndIncluding"] = v["lessThanOrEqual"]
+            if bounds:
+                ranges.append(bounds)
+        item = {
+            "vendor": entry.get("vendor", ""),
+            "product": entry.get("product", ""),
+            "ranges": ranges,
+        }
+        if not ranges and entry.get("defaultStatus") == "affected":
+            item["all_versions"] = True
+        if ranges or item.get("all_versions"):
+            out.append(item)
+    return out
+
+
 def _cveorg(session: Session, record) -> list[Vulnerability]:
-    """Normalize a CVE.org (CVE List v5) record. CNA source of truth."""
+    """Normalize a CVE.org (cvelistV5 / cveawg) record. CNA source of truth.
+
+    cveawg serves CVE Record v5: cveMetadata + containers.cna (the legacy
+    {"cve": {...}} wrapper is also accepted).
+    """
     payload = record.payload
     cve_id = record.external_id.upper()
     vuln = get_or_create_vulnerability(session, cve_id)
-    cve_data = payload.get("cve", payload)
-    # Description
-    descriptions = cve_data.get("descriptions", [])
+    legacy = payload.get("cve") if isinstance(payload.get("cve"), dict) else {}
+    meta = payload.get("cveMetadata") or legacy.get("cveMetadata") or {}
+    cna = (payload.get("containers") or {}).get("cna") or legacy
+    # Description / title
+    descriptions = cna.get("descriptions") or []
     desc = next((d.get("value", "") for d in descriptions if d.get("lang") == "en"), "")
     if desc:
         vuln.description = desc
-        vuln.title = vuln.title or desc[:200]
+    if not vuln.title:
+        vuln.title = str(cna.get("title") or desc[:200])
     # CVSS from metrics
-    metrics = cve_data.get("metrics", {}) or {}
-    for key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
-        for metric in metrics.get(key, []) or []:
-            cvss_data = metric.get("cvssData", {}) or metric
-            if cvss_data.get("baseScore") is not None:
-                _merge_cvss(vuln, float(cvss_data["baseScore"]), cvss_data.get("vectorString", ""))
-                break
+    score, vector = _cna_metrics_cvss(cna.get("metrics") or legacy.get("metrics"))
+    if score:
+        _merge_cvss(vuln, score, vector)
     # Dates
-    published = _dt(cve_data.get("published"))
+    published = _dt(meta.get("datePublished") or legacy.get("published"))
     if published and (vuln.published_at is None or published < vuln.published_at):
         vuln.published_at = published
-    modified = _dt(cve_data.get("lastModified"))
+    modified = _dt(meta.get("dateUpdated") or legacy.get("lastModified"))
     if modified and (vuln.updated_at is None or modified > vuln.updated_at):
         vuln.updated_at = modified
-    # CNA references
-    refs = [r.get("url", "") for r in cve_data.get("references", [])]
+    # CNA references, affected products, assigner
+    tags = dict(vuln.tags or {})
+    refs = [r.get("url", "") for r in cna.get("references", []) or []]
     if refs:
-        tags = dict(vuln.tags or {})
         tags["cna_references"] = refs[:10]
+    affected = _cna_affected(cna.get("affected"))
+    if affected:
+        tags["affected"] = affected
+    if meta.get("assignerShortName"):
+        tags["assigner"] = meta["assignerShortName"]
+    if tags:
         vuln.tags = tags
     if is_http_exploitable(f"{vuln.title} {vuln.description}"):
         vuln.http_exploitable = True
