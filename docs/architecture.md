@@ -6,6 +6,11 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 2.0.1
+
+Fix ingestion source `ubuntu`: the Ubuntu CVE API (`ubuntu.com/security/cves.json`) rejects `limit > 20` with HTTP 422 ("Must be greater than or equal to 1 and less than or equal to 20"), so every page request failed and the source reported no records. `PAGE_LIMIT` is now 20 (API max) and `MAX_PAGES_PER_CYCLE` raised to 100 to keep the same ~2000 records per 30-min cycle cap; regression test asserts the `limit` query param never exceeds 20.
+
+
 ### 2.0.0
 
 Major: the REST API switches to HAL/HATEOAS (`application/hal+json`) — BREAKING for REST clients (responses are now HAL resources/collections instead of flat arrays). `GET /` is the public entry point with the starting `_links`; every resource carries `_links` (self + related + actions with their HTTP method) and `_embedded`; collections use uniform `limit`/`offset` (next/prev links + `page`), `sort=-<field>`, `fields=a,b,c`; errors share `{"error": {"status", "code", "message"}}` with coherent HTTP status. Security hardening (HTTP exposure review): the FastAPI docs pages (`/docs`, `/redoc`, `/openapi.json`) and `GET /v1/version` now require the bearer token — only `GET /` (links only) and `GET /v1/health` stay public. New GraphQL API at `/graphql` (strawberry, introspection on, GraphiQL on GET), fully behind the bearer token: queries version/assets/asset/alerts/alert/vulnerabilities/sources, mutations ackAlert/reloadInventory/snapshot/testNotifications. New ingestion source `ubuntu` (Ubuntu CVE tracker, `CTI_UBUNTU_RELEASE` default `resolute`, cursor on updated_at, per-release package statuses, egress `ubuntu.com`). Direct DB access without exec into the pod: shared `cti.queries` module powering REST, MCP (`list_assets`, `list_alerts`, `get_alert`) and CLI (`cti assets`, `cti alerts [--priority|--asset|--candidates|--acknowledged]`, `cti alert <id>`), pinned by `CROSS_SURFACE_FEATURES`.
