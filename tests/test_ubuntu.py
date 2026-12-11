@@ -11,7 +11,7 @@ import pytest
 import respx
 
 from cti.connectors.base import RawRecord
-from cti.connectors.ubuntu import PAGE_LIMIT, UBUNTU_CVES_URL, UbuntuConnector
+from cti.connectors.ubuntu import MAX_PAGES_PER_CYCLE, PAGE_LIMIT, UBUNTU_CVES_URL, UbuntuConnector
 from cti.db import get_engine, init_db, make_session_factory
 from cti.db.models import Vulnerability
 from cti.pipeline.normalize import upsert_vulnerability
@@ -127,7 +127,22 @@ def test_fetch_caps_pages_per_cycle():
     route = respx.get(UBUNTU_CVES_URL).mock(return_value=httpx.Response(200, json=page(full)))
     connector = UbuntuConnector(httpx.Client(), release="resolute")
     connector.fetch()
-    assert route.call_count == 20  # MAX_PAGES_PER_CYCLE
+    assert route.call_count == MAX_PAGES_PER_CYCLE
+
+
+@respx.mock
+def test_fetch_never_sends_limit_above_api_max():
+    # ubuntu.com/security/cves.json answers 422 when limit > 20.
+    route = respx.get(UBUNTU_CVES_URL).mock(
+        return_value=httpx.Response(200, json=page([]))
+    )
+    connector = UbuntuConnector(httpx.Client(), release="resolute")
+    connector.fetch()
+    assert route.called
+    for call in route.calls:
+        limit = call.request.url.params.get("limit")
+        assert limit is not None and 1 <= int(limit) <= 20
+    assert PAGE_LIMIT <= 20
 
 
 @respx.mock

@@ -20,8 +20,10 @@ from .base import Connector, RawRecord
 logger = logging.getLogger(__name__)
 
 UBUNTU_CVES_URL = "https://ubuntu.com/security/cves.json"
-PAGE_LIMIT = 100
-MAX_PAGES_PER_CYCLE = 20  # 20 * 100 = 2000 CVE records max per 30-min cycle
+# The API rejects limit > 20 with 422 ("Must be greater than or equal to 1
+# and less than or equal to 20"), so page size is capped at 20.
+PAGE_LIMIT = 20
+MAX_PAGES_PER_CYCLE = 100  # 100 * 20 = 2000 CVE records max per 30-min cycle
 
 # Ubuntu source packages that map to the linux_kernel CPE so kernel CVEs
 # match inventory assets declaring cpe:2.3:o:linux:linux_kernel.
