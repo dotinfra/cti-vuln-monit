@@ -62,10 +62,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: azure/setup-helm@v5.1.0
+      # secrets.apiToken / secrets.webhookSecret are required by the chart
+      # (templates/secret.yaml) unless externalSecretName is set: pass dummies.
       - name: Helm lint
-        run: helm lint deploy/helm/cti-vuln-monit
+        run: helm lint deploy/helm/cti-vuln-monit --set-string secrets.apiToken=ci-dummy --set-string secrets.webhookSecret=ci-dummy
       - name: Helm template
-        run: helm template cti deploy/helm/cti-vuln-monit > /dev/null
+        run: helm template cti deploy/helm/cti-vuln-monit --set-string secrets.apiToken=ci-dummy --set-string secrets.webhookSecret=ci-dummy > /dev/null
 
   mcp:
     runs-on: ubuntu-26.04

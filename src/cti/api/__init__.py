@@ -37,7 +37,11 @@ class ApiMetricsMiddleware(BaseHTTPMiddleware):
             logger.info("client disconnected during %s %s", request.method, request.url.path)
             response = PlainTextResponse("client disconnected", status_code=499)
         route = request.scope.get("route")
-        path = getattr(route, "path", None) or request.url.path
+        # Never label a series with the raw request path: on unmatched (404)
+        # routes it is attacker-controlled and each unique path would create a
+        # permanent series in the in-process registry (cardinality DoS). Collapse
+        # them to one "unmatched" series; matched routes keep their template.
+        path = getattr(route, "path", None) or "unmatched"
         # Mounted sub-apps (e.g. /mcp) have their own state: use the process-wide
         # registry, which is the same object as app.state.metrics on the main app.
         metrics = getattr(request.app.state, "metrics", None) or get_metrics()

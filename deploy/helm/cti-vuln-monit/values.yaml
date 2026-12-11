@@ -169,8 +169,12 @@ externalApiKeysSecretName: ""
 # secrets.mistralApiKey / secrets.nvdApiKey are likewise left empty when
 # externalApiKeysSecretName provides CTI_MISTRAL_API_KEY / CTI_NVD_API_KEY.
 secrets:
-  apiToken: "change-me"
-  webhookSecret: "change-me"
+  # apiToken and webhookSecret are REQUIRED: templates/secret.yaml fails the
+  # render (required) when they are empty and externalSecretName is unset, and
+  # the app refuses the formerly shipped default "change-me" at boot
+  # (src/cti/config.py). Never commit a real value here.
+  apiToken: ""
+  webhookSecret: ""
   webhookSecretPrevious: ""
   mistralApiKey: ""
   nvdApiKey: ""

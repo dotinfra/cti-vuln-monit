@@ -56,7 +56,10 @@ helm upgrade --install cti-vuln-monit cti-vuln-monit/cti-vuln-monit \
 from/to, S3 bucket, ingress host) and the secrets, either inline
 (`secrets.apiToken`, `secrets.webhookSecret`, …) or via pre-existing Kubernetes
 secrets referenced with `externalSecretName` / `externalApiKeysSecretName`
-(injected with `envFrom`). See
+(injected with `envFrom`). `secrets.apiToken` and `secrets.webhookSecret` are
+**required** when `externalSecretName` is empty: the chart fails the render
+(`required` in `templates/secret.yaml`) rather than deploying with a default
+credential, and the app refuses the old shipped default `"change-me"` at boot. See
 [deploy/helm/cti-vuln-monit/values.yaml](deploy/helm/cti-vuln-monit/values.yaml)
 for every available knob. Quick local parity: `podman compose up --build`
 (podman-compose).
