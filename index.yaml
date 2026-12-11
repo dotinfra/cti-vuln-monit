@@ -2,8 +2,19 @@ apiVersion: v1
 entries:
   cti-vuln-monit:
   - apiVersion: v2
+    appVersion: 2.0.1
+    created: "2026-12-11T09:44:38.701527982Z"
+    description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
+      / EPSS / OSV / CERT-FR)
+    digest: 64465cc90161ad1f95ed9880ac20270c518e3fb4726d18570b29a2b0b4c9f3cd
+    name: cti-vuln-monit
+    type: application
+    urls:
+    - https://dotinfra.github.io/cti-vuln-monit/cti-vuln-monit-2.0.1.tgz
+    version: 2.0.1
+  - apiVersion: v2
     appVersion: 2.0.0
-    created: "2026-12-10T15:26:06.392047847Z"
+    created: "2026-12-11T09:44:38.700388856Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 9a1ea760eb1b88d73fc914da99178efd740fab39fe065ad5ce23b807f96f2f6c
@@ -14,7 +25,7 @@ entries:
     version: 2.0.0
   - apiVersion: v2
     appVersion: 1.5.0
-    created: "2026-12-10T15:26:06.378023721Z"
+    created: "2026-12-11T09:44:38.699192693Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 7e0954f4c7df1f80f8cd882e03901f422de33d26db4af467122e2cf6d1bec973
@@ -25,7 +36,7 @@ entries:
     version: 1.5.0
   - apiVersion: v2
     appVersion: 1.4.2
-    created: "2026-12-10T15:26:06.375349292Z"
+    created: "2026-12-11T09:44:38.696926194Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 09cd6740f70ded99c310b4138a888e9b9f837426908eed28779104ddf0fdf290
@@ -36,7 +47,7 @@ entries:
     version: 1.4.2
   - apiVersion: v2
     appVersion: 1.4.1
-    created: "2026-12-10T15:26:06.373662922Z"
+    created: "2026-12-11T09:44:38.695447161Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: ac0b73f338ce5568e8b6b9b973f49a006318b9e0f514790c2b02a302d0f9a0a8
@@ -47,7 +58,7 @@ entries:
     version: 1.4.1
   - apiVersion: v2
     appVersion: 1.4.0
-    created: "2026-12-10T15:26:06.33426263Z"
+    created: "2026-12-11T09:44:38.694772245Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 488bdf89f2c85b18af993751e3198ca299b989e1230bd2bb93b721cb0f096564
@@ -58,7 +69,7 @@ entries:
     version: 1.4.0
   - apiVersion: v2
     appVersion: 1.3.1
-    created: "2026-12-10T15:26:06.333472562Z"
+    created: "2026-12-11T09:44:38.694058998Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 34fee2fadcb36d9f2bb046c48be044c901b928e9497bea1b5ed2532f14db1e8e
@@ -69,7 +80,7 @@ entries:
     version: 1.3.1
   - apiVersion: v2
     appVersion: 1.3.0
-    created: "2026-12-10T15:26:06.311199801Z"
+    created: "2026-12-11T09:44:38.693221959Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: a4b46479ad168c09c21ba38bb5a8b75e4a0e7cec5a054281931a2271ab07cd9f
@@ -80,7 +91,7 @@ entries:
     version: 1.3.0
   - apiVersion: v2
     appVersion: 1.2.1
-    created: "2026-12-10T15:26:06.307383611Z"
+    created: "2026-12-11T09:44:38.692308726Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 6778d049656e7301e689577f43a135d9c67c9c83c29156335e9a30b260229065
@@ -91,7 +102,7 @@ entries:
     version: 1.2.1
   - apiVersion: v2
     appVersion: 1.2.0
-    created: "2026-12-10T15:26:06.304845355Z"
+    created: "2026-12-11T09:44:38.691379765Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 30d558415bf8a4ae986af44a125aabf00b883bff60cbe3df7af31fc1f8047771
@@ -102,7 +113,7 @@ entries:
     version: 1.2.0
   - apiVersion: v2
     appVersion: 1.1.2
-    created: "2026-12-10T15:26:06.295382834Z"
+    created: "2026-12-11T09:44:38.680301244Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 4eb769cf0a96f5766612b5a50c59b1e5185d860342f44e455b72b75173f9b97c
@@ -113,7 +124,7 @@ entries:
     version: 1.1.2
   - apiVersion: v2
     appVersion: 1.1.1
-    created: "2026-12-10T15:26:06.28544439Z"
+    created: "2026-12-11T09:44:38.679232971Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: e464bc16f1d0863b5912c558267027ad0c815af5aa1246f8f76744e059254873
@@ -124,7 +135,7 @@ entries:
     version: 1.1.1
   - apiVersion: v2
     appVersion: 1.1.0
-    created: "2026-12-10T15:26:06.283497823Z"
+    created: "2026-12-11T09:44:38.677833988Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: bc8a1e20a25127b8a14f67c62835c242159cf24582f64338623588df56fed864
@@ -135,7 +146,7 @@ entries:
     version: 1.1.0
   - apiVersion: v2
     appVersion: 1.0.5
-    created: "2026-12-10T15:26:06.282781882Z"
+    created: "2026-12-11T09:44:38.676660768Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: cf44e9aa709144d5cdcedb1528dd8424e55c95a316c55e739d866993e2d8bd67
@@ -146,7 +157,7 @@ entries:
     version: 1.0.5
   - apiVersion: v2
     appVersion: 1.0.4
-    created: "2026-12-10T15:26:06.282130652Z"
+    created: "2026-12-11T09:44:38.675838968Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 72b416e6966859d6be5036f255ee8cc03e6b6f292dc5fbd91f7a6635a90eb1b2
@@ -157,7 +168,7 @@ entries:
     version: 1.0.4
   - apiVersion: v2
     appVersion: 1.0.3
-    created: "2026-12-10T15:26:06.281298196Z"
+    created: "2026-12-11T09:44:38.674837169Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: ad49a1da8d9b30dabb8b95e3032d255fc729ec2c04bbdba099764e65dfccec77
@@ -168,7 +179,7 @@ entries:
     version: 1.0.3
   - apiVersion: v2
     appVersion: 1.0.2
-    created: "2026-12-10T15:26:06.275281568Z"
+    created: "2026-12-11T09:44:38.67389343Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 60fe96d3b152365060ac95c9746f2e0777570fdd76120c50705e65c854ce4f66
@@ -179,7 +190,7 @@ entries:
     version: 1.0.2
   - apiVersion: v2
     appVersion: 1.0.1
-    created: "2026-12-10T15:26:06.274506779Z"
+    created: "2026-12-11T09:44:38.670428971Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: 846f111f37dfe1cbfa48151b36b42ae6b6216e1e314a65cf705b152234dcc673
@@ -190,7 +201,7 @@ entries:
     version: 1.0.1
   - apiVersion: v2
     appVersion: 1.0.0
-    created: "2026-12-10T15:26:06.268994898Z"
+    created: "2026-12-11T09:44:38.666601981Z"
     description: Cyber threat intelligence and vulnerability monitoring (CVE / KEV
       / EPSS / OSV / CERT-FR)
     digest: c1f33cb3963ab757da19b81189446862def38e7cc30dbd517881059fc32074fd
@@ -199,4 +210,4 @@ entries:
     urls:
     - https://dotinfra.github.io/cti-vuln-monit/cti-vuln-monit-1.0.0.tgz
     version: 1.0.0
-generated: "2026-12-10T15:26:06.263228594Z"
+generated: "2026-12-11T09:44:38.665077894Z"
