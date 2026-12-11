@@ -11,6 +11,7 @@ import hmac
 import json
 import struct
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -461,12 +462,61 @@ def test_record_db_gauges_and_metrics_endpoint(tmp_path):
     assert response.headers["content-type"].startswith("text/plain")
     assert "# TYPE cti_vulnerabilities_total gauge" in response.text
     assert "cti_vulnerabilities_total 1" in response.text
-    assert 'cti_alerts{kind="alert",priority="P0"} 1' in response.text
+    assert 'cti_alerts{acknowledged="false",kind="alert",priority="P0"} 1' in response.text
     snap = _series_map(get_metrics())
     assert snap[("cti_vulnerabilities_total", ())] == 1.0
-    assert snap[("cti_alerts", (("kind", "alert"), ("priority", "P0")))] == 1.0
+    active_p0 = ("cti_alerts", (("acknowledged", "false"), ("kind", "alert"), ("priority", "P0")))
+    assert snap[active_p0] == 1.0
     record_db_gauges(get_metrics(), factory)  # idempotent refresh
     assert _series_map(get_metrics())[("cti_vulnerabilities_total", ())] == 1.0
+
+
+def test_record_db_gauges_splits_acknowledged(tmp_path):
+    """The cti_alerts gauge carries an acknowledged label: active (non-acked)
+    alerts land on acknowledged="false", manually acked ones (FR-6) on
+    acknowledged="true" — the Grafana dashboard shows the active panels with
+    acknowledged="false" and a dedicated acknowledged widget with
+    acknowledged="true". Superseded alerts are not counted at all."""
+    engine = get_engine(str(tmp_path / "ack.db"))
+    init_db(engine)
+    factory = make_session_factory(engine)
+    with factory() as session:
+        vuln = Vulnerability(cve_id="CVE-2026-000001", title="t", cvss_score=8.0)
+        asset = Asset(name="web-01")
+        session.add_all([vuln, asset])
+        session.flush()
+        m1 = Match(vulnerability_id=vuln.id, asset_id=asset.id, confidence="confirmed")
+        m2 = Match(vulnerability_id=vuln.id, asset_id=asset.id, confidence="confirmed")
+        m3 = Match(vulnerability_id=vuln.id, asset_id=asset.id, confidence="confirmed")
+        session.add_all([m1, m2, m3])
+        session.flush()
+        active = Alert(match_id=m1.id, priority="P0", kind="alert", reasons=["KEV"])
+        acked = Alert(
+            match_id=m2.id, priority="P1", kind="alert", reasons=["KEV"],
+            acknowledged_at=datetime.now(UTC), acknowledged_by="alice",
+        )
+        old = Alert(match_id=m3.id, priority="P2", kind="alert", reasons=["epss"])
+        session.add_all([active, acked, old])
+        session.flush()
+        old.superseded_by = active.id  # escalation: the P2 row is history only
+        session.commit()
+    record_db_gauges(get_metrics(), factory)
+    snap = _series_map(get_metrics())
+    def key(ack, prio):
+        return ("cti_alerts", (("acknowledged", ack), ("kind", "alert"), ("priority", prio)))
+
+    assert snap[key("false", "P0")] == 1.0
+    assert snap[key("true", "P1")] == 1.0
+    assert snap[key("false", "P1")] == 0.0
+    assert snap[key("true", "P0")] == 0.0
+    # superseded alert counted nowhere
+    assert snap[key("false", "P2")] == 0.0
+    assert snap[key("true", "P2")] == 0.0
+    # all priority x kind x ack series pre-created at 0 so dashboards stay stable
+    assert snap[key("true", "P3")] == 0.0
+    text = get_metrics().render_prometheus()
+    assert 'cti_alerts{acknowledged="true",kind="alert",priority="P1"} 1' in text
+    assert 'cti_alerts{acknowledged="false",kind="alert",priority="P0"} 1' in text
 
 
 def test_init_ai_metric_series_precreates_zero_series():
