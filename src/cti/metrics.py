@@ -54,11 +54,14 @@ be absent from GET /metrics and Cockpit pushes — Grafana renders that as
   app code version (__version__); image/chart versions stay on GET /v1/version
   and MCP get_version. Rendered as the top widget of the Grafana dashboard.
 
-Current-state gauges (cti_vulnerabilities_total, cti_alerts{priority,kind},
+Current-state gauges (cti_vulnerabilities_total, cti_alerts{priority,kind,acknowledged},
 cti_candidates) are DB-derived: record_db_gauges() refreshes them in the
 registry before each GET /metrics render and each Cockpit push, so they are
 scrapable and pushable alike. cti_candidates counts active unconfirmed
-matches (issue #36). cti_ai_daily_token_budget is the configured token
+matches (issue #36). The cti_alerts gauge carries an acknowledged label
+(false|true, FR-6 manual ack) so dashboards can show active alerts only
+(acknowledged="false") and a dedicated acknowledged widget
+(acknowledged="true"). cti_ai_daily_token_budget is the configured token
 budget, for ratio panels in Grafana.
 """
 
@@ -315,18 +318,37 @@ def record_db_gauges(registry: MetricsRegistry, session_factory) -> None:
     with session_factory() as session:
         total = session.scalar(select(func.count()).select_from(Vulnerability))
         registry.set_gauge("cti_vulnerabilities_total", float(total or 0))
-        # issue #36: alerts carry a kind label (alert|candidate); keep all
-        # priority x kind series at 0 when empty so dashboards stay stable.
+        # issue #36: alerts carry a kind label (alert|candidate); FR-6 ack adds
+        # an acknowledged label (false|true). Keep every priority x kind x ack
+        # series at 0 when empty so dashboards stay stable.
         for level in ("P0", "P1", "P2", "P3"):
             for kind in ("alert", "candidate"):
-                registry.set_gauge("cti_alerts", 0.0, {"priority": level, "kind": kind})
+                for ack in ("false", "true"):
+                    registry.set_gauge(
+                        "cti_alerts",
+                        0.0,
+                        {"priority": level, "kind": kind, "acknowledged": ack},
+                    )
         rows = session.execute(
-            select(Alert.priority, Alert.kind, func.count())
+            select(
+                Alert.priority,
+                Alert.kind,
+                Alert.acknowledged_at.is_(None),
+                func.count(),
+            )
             .where(Alert.superseded_by.is_(None))
-            .group_by(Alert.priority, Alert.kind)
+            .group_by(Alert.priority, Alert.kind, Alert.acknowledged_at)
         ).all()
-        for level, kind, count in rows:
-            registry.set_gauge("cti_alerts", float(count), {"priority": level, "kind": kind})
+        for level, kind, unacknowledged, count in rows:
+            registry.set_gauge(
+                "cti_alerts",
+                float(count),
+                {
+                    "priority": level,
+                    "kind": kind,
+                    "acknowledged": "false" if unacknowledged else "true",
+                },
+            )
         candidates = session.scalar(
             select(func.count()).select_from(Match).where(Match.confidence != "confirmed")
         )
@@ -338,7 +360,7 @@ def record_db_gauges(registry: MetricsRegistry, session_factory) -> None:
 # is in-process, so a pod restart drops every series until it is recorded again —
 # without this, Grafana renders "no data" instead of 0 for every panel whose
 # series has not been touched since the process start. The DB-derived gauges
-# (cti_vulnerabilities_total, cti_alerts{priority,kind}, cti_candidates,
+# (cti_vulnerabilities_total, cti_alerts{priority,kind,acknowledged}, cti_candidates,
 # cti_version_info) are exempt: record_db_gauges re-creates them at 0 before each
 # GET /metrics render and each Cockpit push.
 INGESTION_SOURCES = ("nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg", "ubuntu")

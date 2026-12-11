@@ -755,7 +755,7 @@
             "type": "prometheus",
             "uid": "${DS}"
           },
-          "expr": "sum(cti_alerts{priority=~\"P0|P1\"})",
+          "expr": "sum(cti_alerts{priority=~\"P0|P1\",acknowledged=\"false\"})",
           "legendFormat": "",
           "refId": "A"
         }
@@ -788,7 +788,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
+        "w": 6,
         "x": 12,
         "y": 35
       },
@@ -814,12 +814,71 @@
             "type": "prometheus",
             "uid": "${DS}"
           },
-          "expr": "cti_alerts{kind=\"alert\"}",
+          "expr": "cti_alerts{kind=\"alert\",acknowledged=\"false\"}",
           "legendFormat": "{{priority}}",
           "refId": "A"
         }
       ],
-      "title": "Active alerts by priority (current, kind=alert)",
+      "title": "Active alerts by priority (current, kind=alert, acknowledged=false)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": false
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 35
+      },
+      "id": 36,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS}"
+          },
+          "expr": "cti_alerts{kind=\"alert\",acknowledged=\"true\"}",
+          "legendFormat": "{{priority}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Acknowledged alerts by priority (current, kind=alert)",
       "type": "timeseries"
     },
     {

@@ -485,7 +485,8 @@ def test_metrics_split_alert_kinds_and_candidate_gauge(session, settings, engine
         if line.startswith("cti_alerts{"):
             labels = line.split("{", 1)[1].split("}", 1)[0]
             gauges[labels] = float(line.rsplit(" ", 1)[1])
-    assert gauges['kind="alert",priority="P2"'] == 1
-    assert gauges['kind="candidate",priority="P3"'] == 1
-    assert gauges['kind="alert",priority="P3"'] == 0
+    assert gauges['acknowledged="false",kind="alert",priority="P2"'] == 1
+    assert gauges['acknowledged="false",kind="candidate",priority="P3"'] == 1
+    assert gauges['acknowledged="false",kind="alert",priority="P3"'] == 0
+    assert gauges['acknowledged="true",kind="alert",priority="P2"'] == 0
     assert "cti_candidates 1" in text
