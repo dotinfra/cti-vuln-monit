@@ -11,7 +11,10 @@ class Settings(BaseSettings):
 
     # Core
     sqlite_path: str = "/data/cti.db"
-    api_token: str = "change-me"
+    # Empty default: an unset CTI_API_TOKEN fails closed (every request gets
+    # 401, see api/auth.py). The formerly shipped default "change-me" is refused
+    # by the validator below — a publicly known secret must never boot.
+    api_token: str = ""
     scheduler_enabled: bool = True
     # Tier A configuration. In the pod, inventory.yaml and rules/ are mounted at
     # /app by the Helm ConfigMap and these paths are set via CTI_INVENTORY_PATH /
@@ -31,8 +34,9 @@ class Settings(BaseSettings):
     # (ubuntu.com/security/cves.json?version=<codename>)
     ubuntu_release: str = "resolute"
 
-    # Webhooks (FR-9)
-    webhook_secret: str = "change-me"
+    # Webhooks (FR-9). Empty default fails closed (verify_signature_any rejects
+    # everything when every secret is empty); "change-me" is refused below.
+    webhook_secret: str = ""
     webhook_secret_previous: str | None = None
     webhook_timestamp_window: int = 300
 
@@ -42,6 +46,20 @@ class Settings(BaseSettings):
     mistral_model: str = "mistral-small-latest"
     mistral_reasoning_effort: str | None = None
     ai_daily_token_budget: int = 400_000
+
+    @field_validator("api_token", "webhook_secret")
+    @classmethod
+    def _refuse_shipped_default(cls, value: str) -> str:
+        # Security (Sunfire review): the value "change-me" used to be the
+        # shipped default for both secrets; a deployment that kept it ran with
+        # a publicly known credential. Refuse it whatever the source (env,
+        # .env file, code).
+        if value == "change-me":
+            raise ValueError(
+                "CTI_API_TOKEN / CTI_WEBHOOK_SECRET must not be the shipped default "
+                "'change-me' — set a strong secret"
+            )
+        return value
 
     @field_validator("mistral_reasoning_effort", mode="before")
     @classmethod

@@ -278,19 +278,25 @@ def _signed_post(client, source, payload, secret="test-secret"):
 
 def test_webhook_metrics_recorded():
     with TestClient(create_app()) as client:
-        assert _signed_post(client, "generic", {"cve_id": "CVE-2026-109618"}).status_code == 202
-        bad = _signed_post(client, "generic", {"cve_id": "CVE-2026-109618"}, secret="wrong")
+        assert _signed_post(client, "cve-report", {"cve_id": "CVE-2026-109618"}).status_code == 202
+        bad = _signed_post(client, "cve-report", {"cve_id": "CVE-2026-109618"}, secret="wrong")
         assert bad.status_code == 403
+        # undeclared source: the metric label collapses to "unknown" so random
+        # path segments cannot grow the registry (cardinality DoS)
+        undeclared = _signed_post(client, "not-declared", {"cve_id": "CVE-2026-109618"})
+        assert undeclared.status_code == 202
     snap = _series_map(get_metrics())
-    accepted = ("cti_webhook_events_total", (("result", "accepted"), ("source", "generic")))
+    accepted = ("cti_webhook_events_total", (("result", "accepted"), ("source", "cve-report")))
     rejected = (
         "cti_webhook_events_total",
-        (("result", "invalid_signature"), ("source", "generic")),
+        (("result", "invalid_signature"), ("source", "cve-report")),
     )
+    unknown = ("cti_webhook_events_total", (("result", "accepted"), ("source", "unknown")))
     assert snap[accepted] == 1.0
     assert snap[rejected] == 1.0
-    assert snap[("cti_webhook_ack_seconds_count", ())] == 1.0
-    assert snap[("cti_webhook_ack_seconds_bucket", (("le", "+Inf"),))] == 1.0
+    assert snap[unknown] == 1.0
+    assert snap[("cti_webhook_ack_seconds_count", ())] == 2.0
+    assert snap[("cti_webhook_ack_seconds_bucket", (("le", "+Inf"),))] == 2.0
 
 
 def test_api_middleware_counts_requests():

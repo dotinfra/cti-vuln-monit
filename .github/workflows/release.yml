@@ -37,7 +37,9 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Tag '${GITHUB_REF_NAME}' is not a valid semantic version (expected vX.Y.Z, optionally with a prerelease suffix)."
+            # printf %s: the tag name is passed as data, never re-interpreted by
+            # the shell (a tag like 'v$(cmd)' must not execute in this runner).
+            printf '::error::Tag %s is not a valid semantic version (expected vX.Y.Z, optionally with a prerelease suffix).\n' "$GITHUB_REF_NAME"
             exit 1
           fi
           echo "version=${version}" >> "${GITHUB_OUTPUT}"

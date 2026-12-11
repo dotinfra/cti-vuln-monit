@@ -60,6 +60,18 @@ def payload_hash(body: bytes) -> str:
     return hashlib.sha256(body).hexdigest()
 
 
+def _metric_source(source: str) -> str:
+    """Bounded label for cti_webhook_events_total{source}: only sources declared
+    in rules/webhooks.yaml keep their name; anything else collapses to "unknown"
+    so unauthenticated requests with random path segments cannot grow the
+    in-process metrics registry without bound (cardinality DoS)."""
+    try:
+        declared = load_webhook_schemas().get("webhooks", {})
+    except Exception:  # noqa: BLE001 - metrics must never break the handler
+        declared = {}
+    return source if source in declared else "unknown"
+
+
 def load_webhook_schemas() -> dict:
     """Load the Tier A webhook payload schemas (rules/webhooks.yaml)."""
     from pathlib import Path
@@ -189,27 +201,28 @@ async def receive_webhook(source: str, request: Request, background: BackgroundT
     timestamp = request.headers.get("x-timestamp", "")
     signature = request.headers.get("x-signature", "")
     start = time.perf_counter()
+    metric_source = _metric_source(source)
     if not timestamp or not signature:
         metrics.inc_counter(
-            "cti_webhook_events_total", {"source": source, "result": "missing_headers"}
+            "cti_webhook_events_total", {"source": metric_source, "result": "missing_headers"}
         )
         logger.warning("webhook rejected: missing signature headers (source=%s)", source)
         raise HTTPException(status_code=401, detail="missing signature headers")
     if _timestamp_age(timestamp) > settings.webhook_timestamp_window:
         metrics.inc_counter(
-            "cti_webhook_events_total", {"source": source, "result": "stale_timestamp"}
+            "cti_webhook_events_total", {"source": metric_source, "result": "stale_timestamp"}
         )
         logger.warning("webhook rejected: stale timestamp (source=%s)", source)
         raise HTTPException(status_code=401, detail="stale timestamp")
     secrets = [settings.webhook_secret, settings.webhook_secret_previous]
     if not verify_signature_any(secrets, timestamp, body, signature):
         metrics.inc_counter(
-            "cti_webhook_events_total", {"source": source, "result": "invalid_signature"}
+            "cti_webhook_events_total", {"source": metric_source, "result": "invalid_signature"}
         )
         logger.warning("webhook rejected: invalid signature (source=%s)", source)
         raise HTTPException(status_code=403, detail="invalid signature")
     ack_ms = int((time.perf_counter() - start) * 1000)
-    metrics.inc_counter("cti_webhook_events_total", {"source": source, "result": "accepted"})
+    metrics.inc_counter("cti_webhook_events_total", {"source": metric_source, "result": "accepted"})
     metrics.observe_histogram("cti_webhook_ack_seconds", ack_ms / 1000.0)
     from ..db.models import WebhookEvent
 

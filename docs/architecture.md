@@ -548,7 +548,7 @@ Deployment parity: docker-compose.yml (single app service) remains for local dev
 Secrets inventory and location:
 
 - `cti-credentials` (external secret, Terraform-provisioned, injected via `envFrom`): `CTI_API_TOKEN`, `CTI_WEBHOOK_SECRET`, S3 access/secret keys, TEM SMTP user/password, Free Mobile SMS user/password.
-- Helm-managed secret (`secrets.*` values, `--set-string`): `MISTRAL_API_KEY`, optional `NVD_API_KEY`; when `externalSecretName` is not used, the chart-managed secret carries the API token and webhook secrets via `secrets.apiToken` / `secrets.webhookSecret` / `secrets.webhookSecretPrevious`.
+- Helm-managed secret (`secrets.*` values, `--set-string`): `MISTRAL_API_KEY`, optional `NVD_API_KEY`; when `externalSecretName` is not used, the chart-managed secret carries the API token and webhook secrets via `secrets.apiToken` / `secrets.webhookSecret` / `secrets.webhookSecretPrevious`. `secrets.apiToken` and `secrets.webhookSecret` are required in that case (the render fails on an empty value) and the app refuses the formerly shipped default `"change-me"` at boot (validator in `src/cti/config.py`).
 
 Webhook HMAC rotation (the only rotation that must not drop deliveries while senders are updated):
 
