@@ -6,6 +6,10 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 2.0.2
+
+Security fixes from the Sunfire scan (7 HIGH findings closed). Default credentials removed: `secrets.apiToken` / `secrets.webhookSecret` are now required at Helm render time (`required` in `templates/secret.yaml` when `externalSecretName` is empty) and the app refuses the formerly shipped default `"change-me"` at boot (validator in `src/cti/config.py`; empty token/secret fails closed). Release workflow: the invalid-tag error path echoes the tag name via `printf %s` so a crafted tag like `v$(cmd)` can no longer execute in the runner (was command injection with a `contents:write`/`packages:write` token). Unauthenticated metric-cardinality DoS closed: `cti_webhook_events_total{source}` is bounded to the sources declared in `rules/webhooks.yaml` (anything else collapses to `unknown`) and unmatched 404 paths collapse to one `unmatched` series instead of the raw request path.
+
 ### 2.0.1
 
 Fix ingestion source `ubuntu`: the Ubuntu CVE API (`ubuntu.com/security/cves.json`) rejects `limit > 20` with HTTP 422 ("Must be greater than or equal to 1 and less than or equal to 20"), so every page request failed and the source reported no records. `PAGE_LIMIT` is now 20 (API max) and `MAX_PAGES_PER_CYCLE` raised to 100 to keep the same ~2000 records per 30-min cycle cap; regression test asserts the `limit` query param never exceeds 20.
