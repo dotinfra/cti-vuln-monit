@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#202">2.0.2</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#201">2.0.1</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#200">2.0.0</a>
@@ -222,6 +224,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="202">2.0.2</h3>
+<p>Security fixes from the Sunfire scan (7 HIGH findings closed). Default credentials removed: <code>secrets.apiToken</code> / <code>secrets.webhookSecret</code> are now required at Helm render time (<code>required</code> in <code>templates/secret.yaml</code> when <code>externalSecretName</code> is empty) and the app refuses the formerly shipped default <code>"change-me"</code> at boot (validator in <code>src/cti/config.py</code>; empty token/secret fails closed). Release workflow: the invalid-tag error path echoes the tag name via <code>printf %s</code> so a crafted tag like <code>v$(cmd)</code> can no longer execute in the runner (was command injection with a <code>contents:write</code>/<code>packages:write</code> token). Unauthenticated metric-cardinality DoS closed: <code>cti_webhook_events_total{source}</code> is bounded to the sources declared in <code>rules/webhooks.yaml</code> (anything else collapses to <code>unknown</code>) and unmatched 404 paths collapse to one <code>unmatched</code> series instead of the raw request path.</p>
 <h3 id="201">2.0.1</h3>
 <p>Fix ingestion source <code>ubuntu</code>: the Ubuntu CVE API (<code>ubuntu.com/security/cves.json</code>) rejects <code>limit &gt; 20</code> with HTTP 422 ("Must be greater than or equal to 1 and less than or equal to 20"), so every page request failed and the source reported no records. <code>PAGE_LIMIT</code> is now 20 (API max) and <code>MAX_PAGES_PER_CYCLE</code> raised to 100 to keep the same ~2000 records per 30-min cycle cap; regression test asserts the <code>limit</code> query param never exceeds 20.</p>
 <h3 id="200">2.0.0</h3>
@@ -744,7 +748,7 @@ shape with a uniform <code>extensions.code</code> (<code>NOT_FOUND</code>, <code
 <p>Secrets inventory and location:</p>
 <ul>
 <li><code>cti-credentials</code> (external secret, Terraform-provisioned, injected via <code>envFrom</code>): <code>CTI_API_TOKEN</code>, <code>CTI_WEBHOOK_SECRET</code>, S3 access/secret keys, TEM SMTP user/password, Free Mobile SMS user/password.</li>
-<li>Helm-managed secret (<code>secrets.*</code> values, <code>--set-string</code>): <code>MISTRAL_API_KEY</code>, optional <code>NVD_API_KEY</code>; when <code>externalSecretName</code> is not used, the chart-managed secret carries the API token and webhook secrets via <code>secrets.apiToken</code> / <code>secrets.webhookSecret</code> / <code>secrets.webhookSecretPrevious</code>.</li>
+<li>Helm-managed secret (<code>secrets.*</code> values, <code>--set-string</code>): <code>MISTRAL_API_KEY</code>, optional <code>NVD_API_KEY</code>; when <code>externalSecretName</code> is not used, the chart-managed secret carries the API token and webhook secrets via <code>secrets.apiToken</code> / <code>secrets.webhookSecret</code> / <code>secrets.webhookSecretPrevious</code>. <code>secrets.apiToken</code> and <code>secrets.webhookSecret</code> are required in that case (the render fails on an empty value) and the app refuses the formerly shipped default <code>"change-me"</code> at boot (validator in <code>src/cti/config.py</code>).</li>
 </ul>
 <p>Webhook HMAC rotation (the only rotation that must not drop deliveries while senders are updated):</p>
 <ol>
