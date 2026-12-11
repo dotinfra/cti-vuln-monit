@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#210">2.1.0</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#202">2.0.2</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#201">2.0.1</a>
@@ -224,6 +226,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="210">2.1.0</h3>
+<p>Acknowledged alerts are now split from active alerts in the business metrics and the Grafana dashboard (PR #25). The <code>cti_alerts</code> current-state gauge gains an <code>acknowledged</code> label (false|true, FR-6 manual ack): <code>record_db_gauges()</code> groups active (non-superseded) alerts by priority x kind x ack state and pre-creates every series at 0, so the views stay stable after a pod restart; the label is exposed both on GET /metrics and in the Cockpit remote-write pushes. In <code>deploy/grafana/cti-vuln-monit-business-metrics.json</code> the « current » alert panels now filter <code>acknowledged="false"</code> (Active P0/P1 stat, Active alerts by priority) and a new widget (panel id 36, next to them) plots acknowledged alerts by priority with <code>acknowledged="true"</code> — re-import the dashboard JSON in the Cockpit-managed Grafana to apply. Docs updated per the metrics&lt;-&gt;dashboard update rule: deploy/grafana/README.md (row description, panel id max 36) and this file, section 12.2 (metric table, gauge description, update-rule example). Tests: new <code>test_record_db_gauges_splits_acknowledged</code> (active vs acked vs superseded) plus updated label assertions in tests/test_metrics.py and tests/test_issue36_candidates.py.</p>
 <h3 id="202">2.0.2</h3>
 <p>Security fixes from the Sunfire scan (7 HIGH findings closed). Default credentials removed: <code>secrets.apiToken</code> / <code>secrets.webhookSecret</code> are now required at Helm render time (<code>required</code> in <code>templates/secret.yaml</code> when <code>externalSecretName</code> is empty) and the app refuses the formerly shipped default <code>"change-me"</code> at boot (validator in <code>src/cti/config.py</code>; empty token/secret fails closed). Release workflow: the invalid-tag error path echoes the tag name via <code>printf %s</code> so a crafted tag like <code>v$(cmd)</code> can no longer execute in the runner (was command injection with a <code>contents:write</code>/<code>packages:write</code> token). Unauthenticated metric-cardinality DoS closed: <code>cti_webhook_events_total{source}</code> is bounded to the sources declared in <code>rules/webhooks.yaml</code> (anything else collapses to <code>unknown</code>) and unmatched 404 paths collapse to one <code>unmatched</code> series instead of the raw request path.</p>
 <h3 id="201">2.0.1</h3>
