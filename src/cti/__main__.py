@@ -32,7 +32,7 @@ def main() -> None:
     run_parser.add_argument(
         "--sources",
         nargs="*",
-        choices=["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg", "ubuntu"],
+        choices=["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg", "ubuntu", "sbom"],
     )
     sub.add_parser("snapshot", help="snapshot SQLite to Object Storage")
     sub.add_parser("digest", help="send the pending daily digest")
@@ -51,7 +51,7 @@ def main() -> None:
     cons_parser.add_argument(
         "--sources",
         nargs="*",
-        choices=["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg", "ubuntu"],
+        choices=["nvd", "kev", "osv", "certfr", "epss", "ghsa", "cveorg", "ubuntu", "sbom"],
     )
     cons_parser.add_argument(
         "--month", help="consolidate only this completed month (YYYY-MM), all sources"
@@ -109,6 +109,15 @@ def main() -> None:
         "alert", help="alert detail with notification history (same as GET /v1/alerts/{id})"
     )
     alert_parser.add_argument("alert_id", type=int, help="id of the alert (see 'cti alerts')")
+    sbom_parser = sub.add_parser(
+        "sbom-import",
+        help="import a SBOM file (CycloneDX or SPDX JSON) as inventory source (issue #27, "
+        "same as POST /v1/sbom)",
+    )
+    sbom_parser.add_argument("path", help="path to the SBOM JSON file (local)")
+    sbom_parser.add_argument(
+        "--owner", default="sbom", help="owner recorded on the imported assets (default: sbom)"
+    )
 
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
@@ -287,6 +296,44 @@ def main() -> None:
             print(f"no alert with id {args.alert_id}")
             raise SystemExit(1)
         print(json.dumps(detail, indent=2, default=str))
+    elif args.command == "sbom-import":
+        from pathlib import Path as _Path
+
+        from sqlalchemy import select as _select
+
+        from .config import get_settings
+        from .db import get_engine, init_db, make_session_factory
+        from .db.models import Vulnerability
+        from .metrics import get_metrics
+        from .pipeline.match import persist_assets, rematch_inventory
+        from .sbom import SbomParseError, components_to_asset_specs, parse_sbom
+        from .scheduler import process_new_vulnerabilities
+
+        settings = get_settings()
+        raw = _Path(args.path).read_text()
+        try:
+            doc = parse_sbom(raw)
+        except SbomParseError as exc:
+            print(f"error: {exc}")
+            raise SystemExit(1) from None
+        specs = components_to_asset_specs(doc, owner=args.owner)
+        engine = get_engine(settings.sqlite_path)
+        init_db(engine)
+        with make_session_factory(engine)() as session:
+            persist_assets(session, specs)
+            rematch_inventory(session, specs)
+            vulns = session.scalars(_select(Vulnerability)).all()
+            counts = process_new_vulnerabilities(session, settings, vulns, specs)
+            session.commit()
+        get_metrics().inc_counter(
+            "cti_ingestion_records_total", {"source": "sbom"}, len(doc.components)
+        )
+        get_metrics().inc_counter("cti_admin_actions_total", {"action": "sbom_ingest"})
+        print(
+            f"sbom-import: {doc.format} {doc.spec_version}, "
+            f"{len(doc.components)} components, {len(specs)} assets, "
+            f"{counts.get('matches', 0)} matches, {counts.get('notified', 0)} notified"
+        )
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ GET /metrics stays Prometheus text (observability endpoint, not part of HAL).
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import UTC, datetime
 
@@ -20,6 +21,7 @@ from sqlalchemy import func, select
 from .. import __version__, queries
 from ..db.models import Alert, Asset, Match, Vulnerability, utcnow
 from ..metrics import get_metrics, record_db_gauges
+from ..sbom import SbomParseError, components_to_asset_specs, parse_sbom
 from ..scheduler import reload_inventory as reload_inventory_full
 from .auth import require_token
 from .hal import (
@@ -494,3 +496,79 @@ def admin_snapshot(request: Request) -> HALResponse:
             {"self": link(str(request.url), method="POST"), "root": link(f"{base}/")},
         )
     )
+
+
+@router.post("/v1/sbom", dependencies=[Depends(require_token)])
+async def ingest_sbom(request: Request) -> HALResponse:
+    """Ingest a SBOM document (CycloneDX JSON or SPDX JSON, issue #27).
+
+    Accepts either a direct JSON upload (Content-Type: application/json) or a
+    JSON body with a {"url": "..."} field to fetch the SBOM from a URL.
+    Components are deduplicated against the existing inventory and then
+    correlated through the standard matching pipeline.
+    """
+    import httpx
+
+    from ..pipeline.match import persist_assets, rematch_inventory
+    from ..scheduler import process_new_vulnerabilities
+
+    settings = request.app.state.settings
+    session = request.app.state.session_factory()
+    try:
+        content_type = request.headers.get("content-type", "")
+        if "application/json" in content_type:
+            body = await request.body()
+            try:
+                payload = json.loads(body)
+            except json.JSONDecodeError:
+                raise HTTPException(status_code=422, detail="invalid JSON body") from None
+        else:
+            payload = await request.json()
+        if (
+            isinstance(payload, dict)
+            and payload.get("url")
+            and not payload.get("bomFormat")
+            and not payload.get("spdxVersion")
+        ):
+            sbom_url = payload["url"]
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.get(sbom_url)
+                resp.raise_for_status()
+                raw = resp.text
+        else:
+            raw = json.dumps(payload) if isinstance(payload, dict) else str(payload)
+        try:
+            doc = parse_sbom(raw)
+        except SbomParseError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        specs = components_to_asset_specs(doc, owner="sbom")
+        with session.begin():
+            persist_assets(session, specs)
+            rematch_inventory(session, specs)
+            vulns = session.scalars(select(Vulnerability)).all()
+            counts = process_new_vulnerabilities(session, settings, vulns, specs)
+        get_metrics().inc_counter(
+            "cti_ingestion_records_total", {"source": "sbom"}, len(doc.components)
+        )
+        get_metrics().inc_counter("cti_admin_actions_total", {"action": "sbom_ingest"})
+        base = _base(request)
+        return HALResponse(
+            resource(
+                {
+                    "format": doc.format,
+                    "spec_version": doc.spec_version,
+                    "components": len(doc.components),
+                    "assets": len(specs),
+                    "matches": counts.get("matches", 0),
+                    "notified": counts.get("notified", 0),
+                },
+                {
+                    "self": link(str(request.url), method="POST"),
+                    "assets": link(f"{base}/v1/assets"),
+                    "alerts": link(f"{base}/v1/alerts"),
+                    "root": link(f"{base}/"),
+                },
+            )
+        )
+    finally:
+        session.close()
