@@ -59,6 +59,10 @@
     <li class="toctree-l2"><a class="reference internal" href="#3b-graphql-api">3b. GraphQL API</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#4-inventory-tier-a">4. Inventory (Tier A)</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#sbom-ingestion-issue-27">SBOM ingestion (issue #27)</a>
+    </li>
+        </ul>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5-webhooks-push-findings-from-a-scanner">5. Webhooks (push findings from a scanner)</a>
     </li>
@@ -336,6 +340,28 @@ security releases) is filtered out instead of alerting. Filtering is
 conservative: missing or unparseable version info never suppresses an alert.
 When <code>identifiers.versions</code> lists exact deployed versions alongside a CPE,
 those exact versions take precedence over <code>version_ranges</code>.</p>
+<h3 id="sbom-ingestion-issue-27">SBOM ingestion (issue #27)</h3>
+<p>A SBOM (CycloneDX JSON &gt;= 1.5 or SPDX JSON &gt;= 2.3) can be ingested as an
+inventory source, complementing the hand-written <code>inventory.yaml</code>. Every
+component listed in the SBOM becomes a versioned inventory asset
+(<code>sbom:&lt;component-name&gt;</code>) and is correlated against the existing CVE alerts
+through the standard matching pipeline (CPE + version-range matching, then
+keyword fallback). Ingestion is <strong>idempotent</strong>: re-importing the same SBOM
+does not duplicate assets — the source is attached to the existing entry.</p>
+<p>REST: <code>POST /v1/sbom</code> accepts a direct JSON upload (<code>Content-Type:
+application/json</code>) or a JSON body <code>{"url": "https://.../sbom.json"}</code> to fetch
+the SBOM from a URL. Unknown formats are rejected with HTTP 422.</p>
+<pre><code class="language-bash">curl -s -X POST -H &quot;Authorization: Bearer $TOKEN&quot; -H 'Content-Type: application/json' \
+  --data @sbom.cdx.json &quot;$BASE/v1/sbom&quot;
+</code></pre>
+<p>CLI (same effect, for use outside the API):</p>
+<pre><code class="language-bash">python -m cti sbom-import path/to/sbom.json
+python -m cti sbom-import path/to/sbom.spdx.json --owner my-team
+</code></pre>
+<p>Both parsers (CycloneDX and SPDX) produce the same normalized component list,
+so a CycloneDX and an SPDX SBOM describing the same software yield the same
+inventory. Transitive dependencies listed in the SBOM are ingested as
+components too.</p>
 <p>Priorities derive from exposure + KEV/CERT-FR + CVSS/EPSS
 (see architecture doc section 7): a KEV CVE on an internet-facing asset is P0
 (SMS + email), etc. After editing the values, <code>helm upgrade</code> rolls the pod
@@ -406,6 +432,8 @@ python -m cti alerts --priority P1   # only P1
 python -m cti alerts --candidates    # include unconfirmed keyword-only candidates
 python -m cti alerts --unacknowledged  # only unacknowledged alerts
 python -m cti alert 42               # one alert with notification history (same as GET /v1/alerts/42)
+python -m cti sbom-import sbom.json  # import a SBOM (CycloneDX or SPDX JSON) as inventory source (same as POST /v1/sbom, issue #27)
+python -m cti sbom-import sbom.json --owner my-team  # override the asset owner (default: sbom)
 </code></pre>
 <p>After an inventory change in production: <code>helm upgrade</code> (the <code>checksum/config</code>
 annotation rolls the pod onto the new ConfigMap), then either
