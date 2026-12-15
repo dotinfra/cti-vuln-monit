@@ -6,6 +6,10 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 2.2.0
+
+SBOM ingestion as an inventory source (issue #27, PR #28). New `src/cti/sbom.py` module with CycloneDX JSON (>= 1.5) and SPDX JSON (>= 2.3) parsers producing the same normalized component list, so both formats yield the same inventory. New `POST /v1/sbom` endpoint (direct JSON upload or `{"url": "..."}` fetch, unknown formats rejected with HTTP 422) and the CLI twin `python -m cti sbom-import <file> [--owner <name>]`. Every SBOM component becomes a versioned inventory asset (`sbom:<name>`) with purl/cpe/exact-version identifiers and flows through the standard matching, priority (P0-P3) and notification pipeline; ingestion is idempotent (re-importing the same SBOM creates no duplicates). Source `sbom` added to `INGESTION_SOURCES` (metrics label, normalize handler, `cti run --sources` choices, MCP `list_sources`). Docs: `docs/usage.md` (SBOM section + CLI), section 9 of this file (REST route), README, index, PRD, pyproject description, mkdocs site_description. Tests: 22 parser unit tests + 6 end-to-end integration tests (REST endpoint, auth, idempotence, CLI).
+
 ### 2.1.0
 
 Acknowledged alerts are now split from active alerts in the business metrics and the Grafana dashboard (PR #25). The `cti_alerts` current-state gauge gains an `acknowledged` label (false|true, FR-6 manual ack): `record_db_gauges()` groups active (non-superseded) alerts by priority x kind x ack state and pre-creates every series at 0, so the views stay stable after a pod restart; the label is exposed both on GET /metrics and in the Cockpit remote-write pushes. In `deploy/grafana/cti-vuln-monit-business-metrics.json` the « current » alert panels now filter `acknowledged="false"` (Active P0/P1 stat, Active alerts by priority) and a new widget (panel id 36, next to them) plots acknowledged alerts by priority with `acknowledged="true"` — re-import the dashboard JSON in the Cockpit-managed Grafana to apply. Docs updated per the metrics<->dashboard update rule: deploy/grafana/README.md (row description, panel id max 36) and this file, section 12.2 (metric table, gauge description, update-rule example). Tests: new `test_record_db_gauges_splits_acknowledged` (active vs acked vs superseded) plus updated label assertions in tests/test_metrics.py and tests/test_issue36_candidates.py.
@@ -276,7 +280,7 @@ flowchart LR
 | Component | Technology | Responsibility |
 |---|---|---|
 | Deployment (1 replica) | Python, Uvicorn + APScheduler in one pod | Hosts API, scheduler, and webhook receiver; single process avoids multi-writer SQLite |
-| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE tracker (ubuntu.com/security); return raw source records |
+| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE tracker (ubuntu.com/security); SBOM ingestion (CycloneDX / SPDX upload, issue #27) feeds the inventory; return raw source records |
 | Normalizer | Pure functions | Map source records to canonical model; dedup by CVE ID and GHSA alias; archive raw payloads to Object Storage |
 | Storage | SQLite (WAL mode) on a PVC (RWO), SQLAlchemy, Alembic | Canonical vulnerability model, inventory cache, matches, alerts, notifications, AI analyses |
 | Object Storage client | S3-compatible client (boto3 or scaleway SDK) | Raw record archive (JSONL), daily DB snapshots; bucket in the Paris region; Glacier lifecycle after 90 days |
@@ -598,7 +602,7 @@ Business metrics (all `cti_`-prefixed):
 
 | Metric | Type | Labels | Emitted at |
 |---|---|---|---|
-| `cti_ingestion_records_total` | counter | `source` | per fetched source batch (nvd, kev, osv, certfr, epss) |
+| `cti_ingestion_records_total` | counter | `source` | per fetched source batch (nvd, kev, osv, certfr, epss, sbom) |
 | `cti_ingestion_failures_total` | counter | `source` | per failed source fetch (anchor not advanced, retried next run) |
 | `cti_ingestion_not_modified_total` | counter | `source` | per source fetch answered 304 Not Modified (conditional request, nothing re-downloaded) |
 | `cti_ingestion_fetch_duration_seconds` | histogram | `source` | per source fetch |
