@@ -470,6 +470,7 @@ stays Prometheus text (observability, outside HAL).
 - GET /v1/health — public liveness probe. GET /v1/version — bearer token required (security review: it discloses app/image/chart versions); app from `src/cti/__init__.py`, image = CTI_IMAGE_TAG = chart `.Chart.AppVersion`, chart = CTI_CHART_VERSION = `.Chart.Version`. The FastAPI docs pages `/docs`, `/redoc`, `/openapi.json` are re-registered behind the same token (never public)
 - GET /metrics — bearer token required since 0.22.1 (the metrics reveal internal posture: alert counts, versions, API routes); the Cockpit push is outbound and does not use it
 - POST /v1/inventory/reload — reload inventory.yaml without restart and re-correlate the scoped CVEs (existing matches, last `CTI_REMATCH_WINDOW_DAYS` = 30 days, KEV/CERT-FR flagged; `0` = full), returning counts; scoped to stay inside the API gateway timeout on large DBs
+- POST /v1/sbom — ingest a SBOM document (CycloneDX JSON >= 1.5 or SPDX JSON >= 2.3, issue #27): direct JSON upload or `{"url": "..."}` fetch; components are deduplicated into the inventory as `sbom:<name>` assets and correlated through the standard matching pipeline; unknown formats rejected with HTTP 422
 - POST /v1/admin/snapshot — trigger an immediate SQLite snapshot to Object Storage (used by the daily CronJob)
 - POST /v1/admin/test-notifications — operator smoke test: send one test SMS and one test email through the configured channels, returns per-channel results (`sent`/`skipped`/`failed` + error); a failing channel does not fail the request
 

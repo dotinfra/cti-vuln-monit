@@ -487,6 +487,9 @@ def upsert_vulnerability(session: Session, record) -> list[Vulnerability]:
         "ghsa": lambda: _ghsa(session, record),
         "cveorg": lambda: _cveorg(session, record),
         "ubuntu": lambda: _ubuntu(session, record),
+        # SBOM (issue #27) is an inventory source, not a vulnerability feed:
+        # it yields assets, not vulnerabilities, so the handler is a no-op.
+        "sbom": lambda: [],
     }.get(record.source)
     vulns = handler() if handler else []
     session.flush()

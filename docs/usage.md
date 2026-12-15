@@ -272,6 +272,37 @@ conservative: missing or unparseable version info never suppresses an alert.
 When `identifiers.versions` lists exact deployed versions alongside a CPE,
 those exact versions take precedence over `version_ranges`.
 
+### SBOM ingestion (issue #27)
+
+A SBOM (CycloneDX JSON >= 1.5 or SPDX JSON >= 2.3) can be ingested as an
+inventory source, complementing the hand-written `inventory.yaml`. Every
+component listed in the SBOM becomes a versioned inventory asset
+(`sbom:<component-name>`) and is correlated against the existing CVE alerts
+through the standard matching pipeline (CPE + version-range matching, then
+keyword fallback). Ingestion is **idempotent**: re-importing the same SBOM
+does not duplicate assets — the source is attached to the existing entry.
+
+REST: `POST /v1/sbom` accepts a direct JSON upload (`Content-Type:
+application/json`) or a JSON body `{"url": "https://.../sbom.json"}` to fetch
+the SBOM from a URL. Unknown formats are rejected with HTTP 422.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data @sbom.cdx.json "$BASE/v1/sbom"
+```
+
+CLI (same effect, for use outside the API):
+
+```bash
+python -m cti sbom-import path/to/sbom.json
+python -m cti sbom-import path/to/sbom.spdx.json --owner my-team
+```
+
+Both parsers (CycloneDX and SPDX) produce the same normalized component list,
+so a CycloneDX and an SPDX SBOM describing the same software yield the same
+inventory. Transitive dependencies listed in the SBOM are ingested as
+components too.
+
 Priorities derive from exposure + KEV/CERT-FR + CVSS/EPSS
 (see architecture doc section 7): a KEV CVE on an internet-facing asset is P0
 (SMS + email), etc. After editing the values, `helm upgrade` rolls the pod
@@ -350,6 +381,8 @@ python -m cti alerts --priority P1   # only P1
 python -m cti alerts --candidates    # include unconfirmed keyword-only candidates
 python -m cti alerts --unacknowledged  # only unacknowledged alerts
 python -m cti alert 42               # one alert with notification history (same as GET /v1/alerts/42)
+python -m cti sbom-import sbom.json  # import a SBOM (CycloneDX or SPDX JSON) as inventory source (same as POST /v1/sbom, issue #27)
+python -m cti sbom-import sbom.json --owner my-team  # override the asset owner (default: sbom)
 ```
 
 After an inventory change in production: `helm upgrade` (the `checksum/config`
