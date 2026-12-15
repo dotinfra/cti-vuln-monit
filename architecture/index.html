@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#220">2.2.0</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#210">2.1.0</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#202">2.0.2</a>
@@ -226,6 +228,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="220">2.2.0</h3>
+<p>SBOM ingestion as an inventory source (issue #27, PR #28). New <code>src/cti/sbom.py</code> module with CycloneDX JSON (&gt;= 1.5) and SPDX JSON (&gt;= 2.3) parsers producing the same normalized component list, so both formats yield the same inventory. New <code>POST /v1/sbom</code> endpoint (direct JSON upload or <code>{"url": "..."}</code> fetch, unknown formats rejected with HTTP 422) and the CLI twin <code>python -m cti sbom-import &lt;file&gt; [--owner &lt;name&gt;]</code>. Every SBOM component becomes a versioned inventory asset (<code>sbom:&lt;name&gt;</code>) with purl/cpe/exact-version identifiers and flows through the standard matching, priority (P0-P3) and notification pipeline; ingestion is idempotent (re-importing the same SBOM creates no duplicates). Source <code>sbom</code> added to <code>INGESTION_SOURCES</code> (metrics label, normalize handler, <code>cti run --sources</code> choices, MCP <code>list_sources</code>). Docs: <code>docs/usage.md</code> (SBOM section + CLI), section 9 of this file (REST route), README, index, PRD, pyproject description, mkdocs site_description. Tests: 22 parser unit tests + 6 end-to-end integration tests (REST endpoint, auth, idempotence, CLI).</p>
 <h3 id="210">2.1.0</h3>
 <p>Acknowledged alerts are now split from active alerts in the business metrics and the Grafana dashboard (PR #25). The <code>cti_alerts</code> current-state gauge gains an <code>acknowledged</code> label (false|true, FR-6 manual ack): <code>record_db_gauges()</code> groups active (non-superseded) alerts by priority x kind x ack state and pre-creates every series at 0, so the views stay stable after a pod restart; the label is exposed both on GET /metrics and in the Cockpit remote-write pushes. In <code>deploy/grafana/cti-vuln-monit-business-metrics.json</code> the « current » alert panels now filter <code>acknowledged="false"</code> (Active P0/P1 stat, Active alerts by priority) and a new widget (panel id 36, next to them) plots acknowledged alerts by priority with <code>acknowledged="true"</code> — re-import the dashboard JSON in the Cockpit-managed Grafana to apply. Docs updated per the metrics&lt;-&gt;dashboard update rule: deploy/grafana/README.md (row description, panel id max 36) and this file, section 12.2 (metric table, gauge description, update-rule example). Tests: new <code>test_record_db_gauges_splits_acknowledged</code> (active vs acked vs superseded) plus updated label assertions in tests/test_metrics.py and tests/test_issue36_candidates.py.</p>
 <h3 id="202">2.0.2</h3>
@@ -367,7 +371,7 @@ on a running instance. The version is configured in exactly two files:
 <tr>
 <td>Connectors</td>
 <td>httpx, feedparser</td>
-<td>Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE tracker (ubuntu.com/security); return raw source records</td>
+<td>Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE tracker (ubuntu.com/security); SBOM ingestion (CycloneDX / SPDX upload, issue #27) feeds the inventory; return raw source records</td>
 </tr>
 <tr>
 <td>Normalizer</td>
@@ -797,7 +801,7 @@ shape with a uniform <code>extensions.code</code> (<code>NOT_FOUND</code>, <code
 <td><code>cti_ingestion_records_total</code></td>
 <td>counter</td>
 <td><code>source</code></td>
-<td>per fetched source batch (nvd, kev, osv, certfr, epss)</td>
+<td>per fetched source batch (nvd, kev, osv, certfr, epss, sbom)</td>
 </tr>
 <tr>
 <td><code>cti_ingestion_failures_total</code></td>
