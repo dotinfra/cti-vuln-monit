@@ -28,18 +28,42 @@ class CertFrConnector(Connector):
     name = "certfr"
 
     def fetch(self, cves: list[str] | None = None) -> list[RawRecord] | None:
+        self.truncated = False
         records: list[RawRecord] = []
         for kind, url in FEEDS.items():
             state = self.http_state.get(kind) or {}
-            feed = feedparser.parse(
-                url, etag=state.get("etag"), modified=state.get("modified")
-            )
+            try:
+                feed = feedparser.parse(
+                    url, etag=state.get("etag"), modified=state.get("modified")
+                )
+            except Exception as exc:
+                # One feed failing must not discard the others; its validators
+                # are left untouched so the next run re-fetches it fully.
+                logger.warning(
+                    "certfr %s feed failed (%s); keeping previous validators, retried next run",
+                    kind,
+                    exc,
+                )
+                self.truncated = True
+                continue
+            status = feed.get("status")
+            if isinstance(status, int) and status >= 500:
+                # Failed feed: keep the previous validators untouched so the
+                # next run re-fetches it fully.
+                logger.warning(
+                    "certfr %s feed answered HTTP %s; keeping previous validators, "
+                    "retried next run",
+                    kind,
+                    status,
+                )
+                self.truncated = True
+                continue
             if feed.get("etag") or feed.get("modified"):
                 self.http_state[kind] = {
                     "etag": feed.get("etag"),
                     "modified": feed.get("modified"),
                 }
-            if feed.get("status") == 304:
+            if status == 304:
                 logger.debug("certfr %s: 304 not modified, skipping feed", kind)
                 continue
             for entry in feed.entries:

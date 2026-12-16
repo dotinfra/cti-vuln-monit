@@ -109,6 +109,34 @@ def test_rate_limit_persistent_raises():
 
 
 @respx.mock
+def test_page_failure_mid_window_returns_partial_and_no_anchor():
+    """A page failing after earlier pages succeeded must not discard the
+    records already retrieved: they are returned with truncated=True and the
+    anchor is None, so the caller does not advance lastModStartDate and the
+    next run re-fetches the whole window (idempotent overlap, no holes)."""
+    route = respx.get(API_URL)
+    route.side_effect = [
+        httpx.Response(200, json=page(["CVE-1", "CVE-2"], total=4, page_size=2)),
+        httpx.Response(500),
+    ]
+    connector = make_connector()
+    records, anchor = connector.fetch()
+    assert [r.external_id for r in records] == ["CVE-1", "CVE-2"]
+    assert anchor is None
+    assert connector.truncated is True
+    assert route.call_count == 2
+
+
+@respx.mock
+def test_first_page_failure_raises_and_keeps_anchor_unset():
+    respx.get(API_URL).mock(return_value=httpx.Response(500))
+    connector = make_connector(backoff_base=0.0)
+    with pytest.raises(httpx.HTTPStatusError):
+        connector.fetch()
+    assert connector.truncated is False
+
+
+@respx.mock
 def test_fetch_by_ids_mode():
     route = respx.get(API_URL).mock(return_value=httpx.Response(200, json=page(["CVE-9"])))
     records, anchor = make_connector(api_key="k").fetch(cves=["CVE-9"])

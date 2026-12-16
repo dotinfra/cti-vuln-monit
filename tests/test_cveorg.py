@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 import cti.connectors.cveorg as cveorg_module
-from cti.connectors.cveorg import CveOrgConnector
+from cti.connectors.cveorg import COMMITS_PER_PAGE, CveOrgConnector
 
 
 def _mock_response(json_data, status_code=200, headers=None):
@@ -172,3 +174,25 @@ def test_cveorg_failed_cve_detail_does_not_advance_cursor_past_commit():
     records = conn.fetch()
     assert [r.external_id for r in records] == ["CVE-2026-222222"]
     assert conn.cursor == "c0"  # c1 not advanced past: retried on the next run
+
+
+def test_cveorg_list_page_failure_returns_shas_so_far_and_marks_truncated():
+    """A commits-list page failing after page 1 succeeded must not discard
+    the SHAs already listed: they are returned with truncated=True and the
+    cursor will only advance over the commits actually processed, so the
+    unlisted pages are re-listed on the next run (no holes)."""
+    full_page = [{"sha": f"{i:040x}"} for i in range(COMMITS_PER_PAGE)]
+    client = MagicMock()
+    client.get.side_effect = [_mock_response(full_page), RuntimeError("boom")]
+    conn = CveOrgConnector(client)
+    shas = conn._list_new_commit_shas("2026-01-01T00:00:00Z")
+    assert len(shas) == COMMITS_PER_PAGE
+    assert conn.truncated is True
+
+
+def test_cveorg_list_first_page_failure_raises():
+    client = MagicMock()
+    client.get.side_effect = RuntimeError("boom")
+    conn = CveOrgConnector(client)
+    with pytest.raises(RuntimeError):
+        conn._list_new_commit_shas("2026-01-01T00:00:00Z")

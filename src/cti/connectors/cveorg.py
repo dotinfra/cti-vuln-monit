@@ -68,6 +68,7 @@ class CveOrgConnector(Connector):
         actually processed, so a truncated cycle is resumed on the next run.
         Focused mode (cves given) fetches those specific CVE records directly.
         """
+        self.truncated = False
         if cves:
             records, _failed = self._fetch_cves(cves[:MAX_FOCUSED_CVES])
             return records
@@ -108,12 +109,27 @@ class CveOrgConnector(Connector):
             headers = self._headers()
             if page == 1:
                 headers = {**headers, **self._conditional_headers()}
-            response = self._client.get(
-                CVELIST_REPO_API, params=params, headers=headers, timeout=60
-            )
-            if response.status_code == 304:
-                return None
-            response.raise_for_status()
+            try:
+                response = self._client.get(
+                    CVELIST_REPO_API, params=params, headers=headers, timeout=60
+                )
+                if response.status_code == 304:
+                    return None
+                response.raise_for_status()
+            except Exception as exc:
+                if not new_shas:
+                    raise  # nothing listed: skip the cycle, cursor untouched
+                # Partial listing: the commits already listed are processed and
+                # the cursor only advances over them, so the unlisted pages are
+                # re-listed on the next run — no commit is skipped.
+                logger.warning(
+                    "cveorg: commits page %d failed (%s); keeping the %d SHAs listed so far",
+                    page,
+                    exc,
+                    len(new_shas),
+                )
+                self.truncated = True
+                break
             if page == 1:
                 self._store_validators(response)
             commits = response.json()

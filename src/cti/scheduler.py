@@ -352,6 +352,18 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
                     )
                     session.commit()
                     continue
+                if getattr(connectors[name], "truncated", False):
+                    # Partial fetch: the records already retrieved are still
+                    # processed below; the connector advanced its cursor/anchor
+                    # only over them, so the next run resumes right after them
+                    # without skipping anything (no holes).
+                    metrics.inc_counter("cti_ingestion_partial_total", {"source": name})
+                    logger.warning(
+                        "%s: partial fetch, %d records processed, "
+                        "next run resumes below the cursor",
+                        name,
+                        len(records),
+                    )
                 if not_modified:
                     # Conditional request answered 304: payload unchanged, only a
                     # tiny response crossed the wire. Validators are kept as-is.
@@ -403,6 +415,12 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
                 try:
                     records = connectors["epss"].fetch(cves=cve_ids)
                     summary["epss"] = len(records)
+                    if getattr(connectors["epss"], "truncated", False):
+                        # Partial fetch: EPSS has no cursor and re-queries the
+                        # full CVE list on the next daily run, so the failed
+                        # chunks are retried then.
+                        metrics.inc_counter("cti_ingestion_partial_total", {"source": "epss"})
+                        logger.warning("epss: partial fetch, %d records processed", len(records))
                     for record in records:
                         for vuln in upsert_vulnerability(session, record):
                             seen[vuln.cve_id] = vuln

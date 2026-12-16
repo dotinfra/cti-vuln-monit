@@ -36,6 +36,15 @@ class Connector(ABC):
     keep in `cursor` the id of the last event processed. The caller persists
     it in connector_state between runs so a poll never skips events,
     whatever the volume accumulated between two runs.
+
+    Partial fetches: a paged connector whose page/request fails mid-iteration
+    does not raise if it already collected records — it sets `truncated = True`,
+    returns the records collected so far (the caller still processes them) and
+    only advances its cursor/anchor over those records, so the next run resumes
+    right after them without skipping anything (no holes). If the very first
+    request fails (nothing retrieved), fetch() still raises and the caller
+    skips the cycle with the cursor/anchor untouched. `truncated` is reset at
+    the start of every fetch().
     """
 
     name: str = "base"
@@ -44,6 +53,7 @@ class Connector(ABC):
         self._client = client
         self.http_state: dict = http_state or {}
         self.cursor: str | None = None
+        self.truncated: bool = False
 
     def _conditional_headers(self) -> dict[str, str]:
         """If-None-Match / If-Modified-Since built from the stored validators."""

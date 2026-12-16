@@ -56,6 +56,7 @@ class GhsaConnector(Connector):
         ghsa_id because an advisory updated while paging can appear twice.
         Focused mode (cves given) queries one advisory per CVE id.
         """
+        self.truncated = False
         if cves:
             records: list[RawRecord] = []
             seen: set[str] = set()
@@ -86,12 +87,27 @@ class GhsaConnector(Connector):
             headers = self._headers()
             if page == 1:
                 headers = {**headers, **self._conditional_headers()}
-            response = self._client.get(
-                GHSA_LIST_URL, params=params, headers=headers, timeout=60
-            )
-            if response.status_code == 304:
-                return None
-            response.raise_for_status()
+            try:
+                response = self._client.get(
+                    GHSA_LIST_URL, params=params, headers=headers, timeout=60
+                )
+                if response.status_code == 304:
+                    return None
+                response.raise_for_status()
+            except Exception as exc:
+                if not records:
+                    raise  # nothing retrieved: skip the cycle
+                # Partial fetch: keep the advisories already retrieved; the
+                # lookback window overlaps on the next run, so nothing is
+                # skipped.
+                logger.warning(
+                    "ghsa: page %d failed (%s); keeping the %d advisories fetched so far",
+                    page,
+                    exc,
+                    len(records),
+                )
+                self.truncated = True
+                break
             if page == 1:
                 self._store_validators(response)
             items = response.json()

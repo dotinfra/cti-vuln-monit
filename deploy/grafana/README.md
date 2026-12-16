@@ -17,7 +17,7 @@ Import it in the Cockpit-managed Grafana:
 
 The dashboard uses only `cti_`-prefixed metrics and covers, in rows:
 version (top row: stat panel, single latest `cti_version_info{version}` in large text via legendFormat — instant query `topk(1, timestamp(cti_version_info))`: evaluated at "now" only, it keeps just the most recently pushed version series, so a rolling update showing several versions at once still renders one),
-ingestion per source (volume, failures, fetch duration p95, freshness age),
+ingestion per source (volume, failures + partial fetches — `cti_ingestion_partial_total`, fetch interrupted mid-way but the records already retrieved were still processed — fetch duration p95, freshness age),
 pipeline runs, pipeline items incl. unconfirmed candidates, alerts by priority
 (current, filtered `kind="alert"` and `acknowledged="false"` so only active non-acknowledged alerts count; rates); acknowledged alerts get their own widget (`cti_alerts{kind="alert",acknowledged="true"}` by priority) plus a dedicated candidates line
 (current `cti_candidates` gauge and per-asset `cti_candidates_total` rate, issue #36),

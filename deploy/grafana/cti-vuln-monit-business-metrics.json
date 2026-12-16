@@ -269,12 +269,12 @@
             "type": "prometheus",
             "uid": "${DS}"
           },
-          "expr": "sum(increase(cti_ingestion_failures_total[1h]))",
+          "expr": "sum(increase(cti_ingestion_failures_total[1h])) + sum(increase(cti_ingestion_partial_total[1h]))",
           "legendFormat": "",
           "refId": "A"
         }
       ],
-      "title": "Source fetch failures (last 1h)",
+      "title": "Source fetch failures + partials (last 1h)",
       "type": "stat"
     },
     {
