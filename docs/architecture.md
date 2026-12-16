@@ -6,6 +6,10 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 2.2.1
+
+Security fix (CodeQL full SSRF): the `POST /v1/sbom` `{"url": "..."}` fetch path validated nothing before calling httpx, letting an authenticated caller target internal services or non-HTTP schemes. New `src/cti/api/ssrf.py` with `validate_fetch_url()` — http/https scheme allowlist, DNS resolution rejecting private/loopback/link-local/reserved/unspecified IPs, optional domain allowlist via `CTI_SBOM_URL_ALLOWLIST`; unsafe URLs now get HTTP 422. Tests: 15 SSRF tests (unit + endpoint).
+
 ### 2.2.0
 
 SBOM ingestion as an inventory source (issue #27, PR #28). New `src/cti/sbom.py` module with CycloneDX JSON (>= 1.5) and SPDX JSON (>= 2.3) parsers producing the same normalized component list, so both formats yield the same inventory. New `POST /v1/sbom` endpoint (direct JSON upload or `{"url": "..."}` fetch, unknown formats rejected with HTTP 422) and the CLI twin `python -m cti sbom-import <file> [--owner <name>]`. Every SBOM component becomes a versioned inventory asset (`sbom:<name>`) with purl/cpe/exact-version identifiers and flows through the standard matching, priority (P0-P3) and notification pipeline; ingestion is idempotent (re-importing the same SBOM creates no duplicates). Source `sbom` added to `INGESTION_SOURCES` (metrics label, normalize handler, `cti run --sources` choices, MCP `list_sources`). Docs: `docs/usage.md` (SBOM section + CLI), section 9 of this file (REST route), README, index, PRD, pyproject description, mkdocs site_description. Tests: 22 parser unit tests + 6 end-to-end integration tests (REST endpoint, auth, idempotence, CLI).

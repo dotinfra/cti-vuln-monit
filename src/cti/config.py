@@ -136,6 +136,12 @@ class Settings(BaseSettings):
     image_tag: str = ""
     chart_version: str = ""
 
+    # SBOM URL fetch (POST /v1/sbom with {"url": "..."}): optional allowlist of
+    # domains the server is allowed to fetch SBOMs from (SSRF protection).
+    # Empty (default) allows any public host; private/loopback IPs are always
+    # rejected regardless (see api/ssrf.py).
+    sbom_url_allowlist: list[str] = []
+
     # Inventory hot-reload scope (POST /v1/inventory/reload): only vulnerabilities
     # with an existing match, updated within this window, or KEV/CERT-FR flagged
     # are re-correlated synchronously. 0 = full re-correlation (slow on large DBs).
