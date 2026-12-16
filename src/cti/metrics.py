@@ -337,7 +337,11 @@ def record_db_gauges(registry: MetricsRegistry, session_factory) -> None:
                 func.count(),
             )
             .where(Alert.superseded_by.is_(None))
-            .group_by(Alert.priority, Alert.kind, Alert.acknowledged_at)
+            # Group on the boolean, not the raw timestamp: each distinct
+            # acknowledged_at value would form its own group and, since
+            # set_gauge overwrites, the acknowledged="true" series would keep
+            # only the last group's count instead of the total.
+            .group_by(Alert.priority, Alert.kind, Alert.acknowledged_at.is_(None))
         ).all()
         for level, kind, unacknowledged, count in rows:
             registry.set_gauge(
