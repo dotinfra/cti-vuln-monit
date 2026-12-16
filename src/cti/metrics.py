@@ -25,6 +25,8 @@ X-Prometheus-Remote-Write-Version: 0.1.0.
 
 Metric names (all prefixed cti_):
 - ingestion: cti_ingestion_records_total{source}, cti_ingestion_failures_total{source},
+  cti_ingestion_partial_total{source} (fetch interrupted mid-way: the records already
+  retrieved were still processed, the cursor/anchor only advanced over them),
   cti_ingestion_fetch_duration_seconds{source} (histogram),
   cti_source_last_success_timestamp_seconds{source} (gauge, freshness NFR-4)
 - pipeline: cti_pipeline_duration_seconds (histogram), cti_pipeline_vulnerabilities_total,
@@ -419,6 +421,7 @@ def init_metric_series(
     for source in INGESTION_SOURCES:
         registry.init_counter("cti_ingestion_records_total", {"source": source})
         registry.init_counter("cti_ingestion_failures_total", {"source": source})
+        registry.init_counter("cti_ingestion_partial_total", {"source": source})
         registry.init_counter("cti_ingestion_not_modified_total", {"source": source})
         registry.init_histogram("cti_ingestion_fetch_duration_seconds", {"source": source})
         registry.init_gauge(

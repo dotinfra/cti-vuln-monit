@@ -5,6 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
+import httpx
+import pytest
+
 from cti.connectors.ghsa import GhsaConnector
 
 
@@ -123,3 +126,26 @@ def test_ghsa_stops_at_first_out_of_window_advisory():
     records = conn.fetch()
     assert [r.external_id for r in records] == ["GHSA-new-1"]
     assert client.get.call_count == 1
+
+
+def test_ghsa_page_failure_keeps_records_so_far_and_marks_truncated():
+    """A page failing after page 1 succeeded must not discard the advisories
+    already retrieved: they are returned with truncated=True; the lookback
+    window overlaps on the next run, so nothing is skipped."""
+    recent = _iso(datetime.now(UTC))
+    page1 = [{"ghsa_id": f"GHSA-p1-{i:03d}", "updated_at": recent} for i in range(100)]
+    client = MagicMock()
+    client.get.side_effect = [_mock_response(page1), httpx.ConnectError("boom")]
+    conn = GhsaConnector(client)
+    records = conn.fetch()
+    assert len(records) == 100
+    assert conn.truncated is True
+    assert client.get.call_count == 2
+
+
+def test_ghsa_first_page_failure_raises():
+    client = MagicMock()
+    client.get.side_effect = httpx.ConnectError("boom")
+    conn = GhsaConnector(client)
+    with pytest.raises(httpx.ConnectError):
+        conn.fetch()

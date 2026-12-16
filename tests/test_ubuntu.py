@@ -100,22 +100,114 @@ def test_fetch_returns_records_and_sets_cursor_to_oldest_updated():
 
 
 @respx.mock
-def test_fetch_resumes_from_cursor_and_skips_older_pages():
-    old = cve_record("CVE-2026-200001", updated="2026-12-09T08:00:00+00:00")
+def test_fetch_stops_at_first_not_updated_cve_and_rechecks_cursor_ties():
+    """Differential paging: the feed is sorted by updated desc, so the fetch
+    stops at the first CVE already fetched and not updated since the cursor
+    (strictly older than it) — no further page is requested. Records tied
+    exactly on the cursor timestamp are still returned (idempotent upsert),
+    so a tie split across a page boundary can never be skipped (no holes)."""
     new = cve_record("CVE-2026-200002", updated="2026-12-10T08:00:00+00:00")
-    # Page 1 (offset 0, sorted desc): the new CVE then the old one -> page has
-    # new items, continue; page 2: only old items -> break.
-    respx.get(UBUNTU_CVES_URL).mock(
-        side_effect=[
-            httpx.Response(200, json=page([new, old], offset=0)),
-            httpx.Response(200, json=page([old], offset=PAGE_LIMIT)),
-        ]
+    tie = cve_record("CVE-2026-200001", updated="2026-12-09T08:00:00+00:00")  # == cursor
+    older = cve_record("CVE-2026-200000", updated="2026-12-08T08:00:00+00:00")  # < cursor
+    route = respx.get(UBUNTU_CVES_URL).mock(
+        return_value=httpx.Response(200, json=page([new, tie, older], offset=0))
     )
     connector = UbuntuConnector(httpx.Client(), release="resolute")
     connector.cursor = "2026-12-09T08:00:00+00:00"
     records = connector.fetch()
-    assert [r.external_id for r in records] == ["CVE-2026-200002"]
-    assert connector.cursor == "2026-12-10T08:00:00+00:00"
+    assert route.call_count == 1  # stopped at `older`, page 2 never requested
+    assert [r.external_id for r in records] == ["CVE-2026-200002", "CVE-2026-200001"]
+    assert connector.cursor == "2026-12-09T08:00:00+00:00"  # tie keeps the cursor
+    assert connector.truncated is False
+
+
+@respx.mock
+def test_fetch_page_failure_keeps_records_so_far_and_marks_truncated(monkeypatch):
+    """A page failing after earlier pages succeeded must not discard the
+    records already retrieved: they are returned with truncated=True and the
+    cursor only advances over them, so the next run resumes below (no
+    holes)."""
+    monkeypatch.setattr("cti.connectors.ubuntu.time.sleep", lambda *_: None)
+    full = [
+        cve_record(f"CVE-2026-8{i:04d}", updated=f"2026-12-10T{10 + i:02d}:00:00+00:00")
+        for i in range(PAGE_LIMIT)
+    ]
+    respx.get(UBUNTU_CVES_URL).mock(
+        side_effect=[
+            httpx.Response(200, json=page(full, offset=0)),
+            httpx.Response(504),
+            httpx.Response(504),  # the single retry also fails
+        ]
+    )
+    connector = UbuntuConnector(httpx.Client(), release="resolute")
+    records = connector.fetch()
+    assert len(records) == PAGE_LIMIT
+    assert connector.truncated is True
+    # oldest updated_at of the records actually retrieved
+    assert connector.cursor == "2026-12-10T10:00:00+00:00"
+
+
+@respx.mock
+def test_fetch_first_page_failure_raises_and_keeps_cursor(monkeypatch):
+    """Nothing retrieved at all: fetch() still raises so the caller skips the
+    cycle with the cursor untouched."""
+    monkeypatch.setattr("cti.connectors.ubuntu.time.sleep", lambda *_: None)
+    respx.get(UBUNTU_CVES_URL).mock(
+        side_effect=[httpx.Response(504), httpx.Response(504)]
+    )
+    connector = UbuntuConnector(httpx.Client(), release="resolute")
+    connector.cursor = "2026-12-09T08:00:00+00:00"
+    with pytest.raises(httpx.HTTPStatusError):
+        connector.fetch()
+    assert connector.cursor == "2026-12-09T08:00:00+00:00"
+
+
+@respx.mock
+def test_pipeline_processes_partial_ubuntu_fetch_and_persists_cursor(tmp_path, monkeypatch):
+    """End to end: ubuntu page 2 answers 504 -> the 20 records of page 1 are
+    still ingested, the partial counter is incremented, and the persisted
+    cursor is the oldest updated_at of page 1 only, so the next run resumes
+    below it without skipping anything."""
+    import json
+
+    from sqlalchemy import func, select
+
+    from cti.config import Settings
+    from cti.db.models import ConnectorState
+    from cti.metrics import get_metrics, reset_metrics
+    from cti.notify import dispatcher
+    from cti.scheduler import cursor_state_key, run_pipeline_once
+
+    reset_metrics()
+    monkeypatch.setattr("cti.connectors.ubuntu.time.sleep", lambda *_: None)
+    monkeypatch.setattr(dispatcher.sms_channel, "send_sms", lambda s, body: "sms-1")
+    monkeypatch.setattr(dispatcher.email_channel, "send_email", lambda s, subj, body: "email-1")
+    page1 = [
+        cve_record(f"CVE-2026-9{i:04d}", updated=f"2026-12-10T{10 + i:02d}:00:00+00:00")
+        for i in range(PAGE_LIMIT)
+    ]
+    respx.get(UBUNTU_CVES_URL).mock(
+        side_effect=[
+            httpx.Response(200, json=page(page1, offset=0)),
+            httpx.Response(504),
+            httpx.Response(504),
+        ]
+    )
+    settings = Settings(sqlite_path=str(tmp_path / "pipe.db"))
+    try:
+        summary = run_pipeline_once(settings, sources=["ubuntu"])
+        assert summary["ubuntu"] == PAGE_LIMIT
+        factory = make_session_factory(get_engine(settings.sqlite_path))
+        with factory() as session:
+            state = session.get(ConnectorState, cursor_state_key("ubuntu"))
+            assert state is not None
+            assert json.loads(state.value)["cursor"] == "2026-12-10T10:00:00+00:00"
+            count = session.scalar(select(func.count()).select_from(Vulnerability))
+            assert count == PAGE_LIMIT
+        text = get_metrics().render_prometheus()
+        assert 'cti_ingestion_partial_total{source="ubuntu"} 1' in text
+    finally:
+        reset_metrics()
 
 
 @respx.mock

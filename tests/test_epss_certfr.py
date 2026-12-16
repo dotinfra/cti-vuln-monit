@@ -196,6 +196,37 @@ def empty_rss_xml():
     return "<?xml version='1.0'?><rss version='2.0'><channel><title>x</title></channel></rss>"
 
 
+def test_certfr_one_feed_failing_does_not_discard_the_others(monkeypatch):
+    """A feed answering HTTP 500 (or raising) must not discard the other feeds:
+    its validators are left untouched so the next run re-fetches it fully, and
+    the connector is marked truncated."""
+    avis_500 = feedparser.FeedParserDict({"status": 500, "entries": []})
+    feeds_by_url = {
+        FEEDS["alerte"]: avis_500,
+        FEEDS["avis"]: feedparser.parse(RSS_AVIS),
+        FEEDS["actualite"]: feedparser.parse(empty_rss_xml()),
+    }
+
+    def fake_parse(url, etag=None, modified=None):
+        if url == FEEDS["alerte"]:
+            raise OSError("connection reset")
+        return feeds_by_url[url]
+
+    monkeypatch.setattr("cti.connectors.certfr.feedparser.parse", fake_parse)
+    connector = CertFrConnector(
+        httpx.Client(),
+        http_state={"alerte": {"etag": '"a1"', "modified": "Tue, 21 Oct 2026 12:00:00 GMT"}},
+    )
+    records = connector.fetch()
+    assert [r.payload["kind"] for r in records] == ["avis"]
+    assert connector.truncated is True
+    # the failed feed kept its previous validators (retried next run)
+    assert connector.http_state["alerte"] == {
+        "etag": '"a1"',
+        "modified": "Tue, 21 Oct 2026 12:00:00 GMT",
+    }
+
+
 def test_certfr_alerte_sets_flag_avis_does_not(session):
     alerte = certfr_record("alerte")
     avis = certfr_record("avis", ref="CERTFR-2026-AVI-900")
@@ -254,6 +285,49 @@ def test_epss_refresh_only_known_cves(session):
     """fetch(cves=...) with an empty list returns no records (only known CVEs
     are refreshed by the daily job)."""
     assert EpssConnector(httpx.Client()).fetch(cves=[]) == []
+
+
+@respx.mock
+def test_epss_chunk_failure_keeps_records_so_far_and_marks_truncated():
+    """A chunk failing after earlier chunks succeeded must not discard the
+    scores already retrieved: they are returned with truncated=True; EPSS has
+    no cursor and re-queries the full CVE list on the next daily run."""
+    route = respx.get(EPSS_URL)
+    route.side_effect = [
+        httpx.Response(200, json={"data": [{"cve": "CVE-1", "epss": 0.5}]}),
+        httpx.Response(500),
+    ]
+    cves = ["CVE-1"] + [f"CVE-{i}" for i in range(2, 102)]  # two chunks of 100
+    conn = EpssConnector(httpx.Client())
+    records = conn.fetch(cves=cves)
+    assert [r.external_id for r in records] == ["CVE-1"]
+    assert route.call_count == 2
+    assert conn.truncated is True
+
+
+@respx.mock
+def test_epss_first_chunk_failure_raises():
+    respx.get(EPSS_URL).mock(return_value=httpx.Response(500))
+    with pytest.raises(httpx.HTTPStatusError):
+        EpssConnector(httpx.Client()).fetch(cves=["CVE-1"])
+
+
+@respx.mock
+def test_osv_detail_failure_skips_that_vuln_and_marks_truncated():
+    """One OSV advisory detail failing must not discard the others already
+    fetched: the vuln is skipped this cycle (re-queried next run) and the
+    connector is marked truncated."""
+    from cti.connectors.osv import QUERY_BATCH_URL, VULN_URL, OsvConnector
+
+    respx.post(QUERY_BATCH_URL).mock(
+        return_value=httpx.Response(200, json={"results": [{"vulns": ["GHSA-1", "GHSA-2"]}]})
+    )
+    respx.get(f"{VULN_URL}/GHSA-1").mock(return_value=httpx.Response(200, json={"id": "GHSA-1"}))
+    respx.get(f"{VULN_URL}/GHSA-2").mock(return_value=httpx.Response(500))
+    conn = OsvConnector(httpx.Client())
+    records = conn.fetch(packages=[{"name": "pkg", "ecosystem": "PyPI"}])
+    assert [r.external_id for r in records] == ["GHSA-1"]
+    assert conn.truncated is True
 
 
 # ------------------------------------------- CERT-FR alert escalation path

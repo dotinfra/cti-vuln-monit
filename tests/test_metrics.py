@@ -595,6 +595,7 @@ def test_init_metric_series_precreates_all_dashboard_series():
     for source in ("nvd", "kev", "osv", "certfr", "epss"):
         assert snap[("cti_ingestion_records_total", (("source", source),))] == 0.0
         assert snap[("cti_ingestion_failures_total", (("source", source),))] == 0.0
+        assert snap[("cti_ingestion_partial_total", (("source", source),))] == 0.0
         assert snap[("cti_ingestion_not_modified_total", (("source", source),))] == 0.0
         assert (
             snap[("cti_ingestion_fetch_duration_seconds_count", (("source", source),))] == 0.0

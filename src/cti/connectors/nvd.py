@@ -75,6 +75,7 @@ class NvdConnector(Connector):
         The returned datetime is the end of the successfully fetched range;
         the caller persists it as the next cycle's start anchor.
         """
+        self.truncated = False
         if cves:
             # Focused lookup mode (M5 webhook path): fetch given CVE ids.
             return self._fetch_by_ids(cves), None
@@ -83,7 +84,11 @@ class NvdConnector(Connector):
         if now - start > timedelta(days=MAX_WINDOW_DAYS):
             # Rolling window: NVD rejects ranges over 120 days.
             start = now - timedelta(days=MAX_WINDOW_DAYS)
-        return self._fetch_window(start, now), now
+        records = self._fetch_window(start, now)
+        # On a partial fetch the anchor is NOT advanced (None): the next run
+        # re-fetches the whole window — the overlap is idempotent, so no
+        # lastModified page is ever skipped.
+        return records, (None if self.truncated else now)
 
     def _get(self, params: dict[str, Any]) -> httpx.Response:
         """GET with exponential backoff on 403/429 (rate limit).
@@ -126,7 +131,21 @@ class NvdConnector(Connector):
                 "resultsPerPage": PAGE_SIZE,
                 "startIndex": start_index,
             }
-            payload = self._get(params).json()
+            try:
+                payload = self._get(params).json()
+            except Exception as exc:
+                if not records:
+                    raise  # nothing retrieved: skip the cycle, anchor untouched
+                # Partial fetch: keep the pages fetched so far; the caller
+                # does not advance the anchor past them.
+                logger.warning(
+                    "nvd: page startIndex=%d failed (%s); keeping the %d records fetched so far",
+                    start_index,
+                    exc,
+                    len(records),
+                )
+                self.truncated = True
+                break
             page_records = _parse(payload)
             records.extend(page_records)
             total = int(payload.get("totalResults", 0))
