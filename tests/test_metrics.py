@@ -11,7 +11,7 @@ import hmac
 import json
 import struct
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -517,6 +517,50 @@ def test_record_db_gauges_splits_acknowledged(tmp_path):
     text = get_metrics().render_prometheus()
     assert 'cti_alerts{acknowledged="true",kind="alert",priority="P1"} 1' in text
     assert 'cti_alerts{acknowledged="false",kind="alert",priority="P0"} 1' in text
+
+
+def test_record_db_gauges_sums_multiple_acknowledged_same_priority(tmp_path):
+    """Regression: the GROUP BY must be on acknowledged_at IS NULL, not on the
+    raw timestamp. Otherwise each distinct ack timestamp forms its own group and
+    set_gauge (overwrite semantics) keeps only the last group's count, so
+    cti_alerts{acknowledged="true"} undercounted as soon as two alerts of the
+    same priority were acked at different times (Grafana widget showed 1)."""
+    engine = get_engine(str(tmp_path / "ack-multi.db"))
+    init_db(engine)
+    factory = make_session_factory(engine)
+    ack_base = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
+    with factory() as session:
+        vuln = Vulnerability(cve_id="CVE-2026-000002", title="t", cvss_score=9.0)
+        asset = Asset(name="web-01")
+        session.add_all([vuln, asset])
+        session.flush()
+        for i in range(3):  # 3 acknowledged P0 alerts, distinct timestamps
+            m = Match(vulnerability_id=vuln.id, asset_id=asset.id, confidence="confirmed")
+            session.add(m)
+            session.flush()
+            session.add(
+                Alert(
+                    match_id=m.id, priority="P0", kind="alert", reasons=["KEV"],
+                    acknowledged_at=ack_base + timedelta(minutes=i), acknowledged_by="alice",
+                )
+            )
+        for _ in range(2):  # 2 active (unacknowledged) P0 alerts
+            m = Match(vulnerability_id=vuln.id, asset_id=asset.id, confidence="confirmed")
+            session.add(m)
+            session.flush()
+            session.add(Alert(match_id=m.id, priority="P0", kind="alert", reasons=["KEV"]))
+        session.commit()
+    record_db_gauges(get_metrics(), factory)
+    snap = _series_map(get_metrics())
+
+    def key(ack, prio):
+        return ("cti_alerts", (("acknowledged", ack), ("kind", "alert"), ("priority", prio)))
+
+    assert snap[key("true", "P0")] == 3.0
+    assert snap[key("false", "P0")] == 2.0
+    text = get_metrics().render_prometheus()
+    assert 'cti_alerts{acknowledged="true",kind="alert",priority="P0"} 3' in text
+    assert 'cti_alerts{acknowledged="false",kind="alert",priority="P0"} 2' in text
 
 
 def test_init_ai_metric_series_precreates_zero_series():
