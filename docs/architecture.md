@@ -6,6 +6,10 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 2.2.2
+
+Fix: the `cti_alerts{acknowledged="true"}` gauge undercounted acknowledged alerts. `record_db_gauges()` grouped by the raw `acknowledged_at` timestamp, so each distinct ack timestamp formed its own SQL group and — `set_gauge()` being overwrite-only — the series kept just the last group's count (typically 1). The Grafana widget « Acknowledged alerts by priority » (`cti_alerts{kind="alert",acknowledged="true"}`) and the Cockpit remote-write push showed that wrong value as soon as two alerts of the same priority were acked at different times; the « Active alerts » widget (`acknowledged="false"`) was unaffected because all NULLs group together. The GROUP BY now uses the boolean `acknowledged_at IS NULL`. Regression test `test_record_db_gauges_sums_multiple_acknowledged_same_priority` (fails on 2.2.1, passes on 2.2.2).
+
 ### 2.2.1
 
 Security fix (CodeQL full SSRF): the `POST /v1/sbom` `{"url": "..."}` fetch path validated nothing before calling httpx, letting an authenticated caller target internal services or non-HTTP schemes. New `src/cti/api/ssrf.py` with `validate_fetch_url()` — http/https scheme allowlist, DNS resolution rejecting private/loopback/link-local/reserved/unspecified IPs, optional domain allowlist via `CTI_SBOM_URL_ALLOWLIST`; unsafe URLs now get HTTP 422. Tests: 15 SSRF tests (unit + endpoint).
