@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#222">2.2.2</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#221">2.2.1</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#220">2.2.0</a>
@@ -230,6 +232,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="222">2.2.2</h3>
+<p>Fix: the <code>cti_alerts{acknowledged="true"}</code> gauge undercounted acknowledged alerts. <code>record_db_gauges()</code> grouped by the raw <code>acknowledged_at</code> timestamp, so each distinct ack timestamp formed its own SQL group and — <code>set_gauge()</code> being overwrite-only — the series kept just the last group's count (typically 1). The Grafana widget « Acknowledged alerts by priority » (<code>cti_alerts{kind="alert",acknowledged="true"}</code>) and the Cockpit remote-write push showed that wrong value as soon as two alerts of the same priority were acked at different times; the « Active alerts » widget (<code>acknowledged="false"</code>) was unaffected because all NULLs group together. The GROUP BY now uses the boolean <code>acknowledged_at IS NULL</code>. Regression test <code>test_record_db_gauges_sums_multiple_acknowledged_same_priority</code> (fails on 2.2.1, passes on 2.2.2).</p>
 <h3 id="221">2.2.1</h3>
 <p>Security fix (CodeQL full SSRF): the <code>POST /v1/sbom</code> <code>{"url": "..."}</code> fetch path validated nothing before calling httpx, letting an authenticated caller target internal services or non-HTTP schemes. New <code>src/cti/api/ssrf.py</code> with <code>validate_fetch_url()</code> — http/https scheme allowlist, DNS resolution rejecting private/loopback/link-local/reserved/unspecified IPs, optional domain allowlist via <code>CTI_SBOM_URL_ALLOWLIST</code>; unsafe URLs now get HTTP 422. Tests: 15 SSRF tests (unit + endpoint).</p>
 <h3 id="220">2.2.0</h3>
