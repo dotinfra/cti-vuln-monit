@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#230">2.3.0</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#223">2.2.3</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#222">2.2.2</a>
@@ -234,6 +236,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="230">2.3.0</h3>
+<p>The <code>ubuntu</code> connector now polls the Canonical OVAL CVE feed instead of <code>ubuntu.com/security/cves.json</code>: one conditional GET (ETag/Last-Modified, 304 = unchanged) per Ubuntu release declared in the inventory (<code>os: {family: ubuntu, release: &lt;codename&gt;}</code> per asset; <code>CTI_UBUNTU_RELEASE</code> stays the fallback when no asset declares one), <code>security-metadata.canonical.com</code> added to the egress allowlist. Only CVEs whose release is vulnerable and not yet fixed are emitted (OVAL package criterion without a fixed-version state); packages with a published fix keep status <code>released</code> + <code>versionEndExcluding</code>. Records use the tracker payload shape, so the normalizer is unchanged apart from reading the per-record release (<code>payload["_release"]</code>). The per-release cursor is the JSON map of the OVAL validators; partial multi-release failures keep the fetched records with <code>truncated=True</code>. Focus mode <code>fetch(cves=[...])</code> still uses the per-CVE <code>cves.json</code> endpoint. Egress host <code>security-metadata.canonical.com</code> added to <code>networkPolicy.hosts</code>.</p>
 <h3 id="223">2.2.3</h3>
 <p>Resilient, differential source fetching (ubuntu was timing out with HTTP 504 mid-paging and the whole cycle was then lost, cursor untouched). All paged connectors (ubuntu, ghsa, cveorg commits list, nvd window, epss chunks, osv details, certfr feeds) now return the records already retrieved when a later page/request fails — flagged <code>truncated=True</code> on the connector, counted by the new <code>cti_ingestion_partial_total{source}</code> metric — and the scheduler still ingests them; cursors/anchors only advance over the returned records (NVD returns no anchor on a partial fetch), so the next run resumes right after them without skipping anything (no holes). If the very first request fails, <code>fetch()</code> still raises and the cycle is skipped with the cursor untouched. Ubuntu specifically: the fetch now stops at the first CVE already fetched and not updated since the cursor (feed sorted by updated desc; strict <code>&lt;</code> so records tied on the cursor timestamp are re-processed, never skipped), so a steady-state cycle is a single page instead of up to 100, and each page is retried once on transient 5xx. Dashboard panel « Source fetch failures » now also counts partials (<code>cti_ingestion_failures_total + cti_ingestion_partial_total</code>); metric table, deploy/grafana/README.md and this changelog updated per the metrics↔dashboard rule. Tests: early stop + cursor ties, partial/first-page-failure per connector, end-to-end pipeline run on a 504 page 2 (records ingested, partial counter incremented, persisted cursor = oldest retrieved), init of the new series.</p>
 <h3 id="222">2.2.2</h3>
@@ -383,7 +387,7 @@ on a running instance. The version is configured in exactly two files:
 <tr>
 <td>Connectors</td>
 <td>httpx, feedparser</td>
-<td>Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE tracker (ubuntu.com/security); SBOM ingestion (CycloneDX / SPDX upload, issue #27) feeds the inventory; return raw source records</td>
+<td>Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE OVAL feed (security-metadata.canonical.com, per inventory release); SBOM ingestion (CycloneDX / SPDX upload, issue #27) feeds the inventory; return raw source records</td>
 </tr>
 <tr>
 <td>Normalizer</td>
@@ -604,7 +608,7 @@ excluded from exposure views and the digest by default.</p>
 </tr>
 <tr>
 <td><code>nvd-kev-ghsa-cveorg-ubuntu</code></td>
-<td>NVD, CISA KEV, GHSA, CVE.org, Ubuntu tracker</td>
+<td>NVD, CISA KEV, GHSA, CVE.org, Ubuntu OVAL</td>
 <td>every <code>CTI_POLL_NVD_MINUTES</code> (default 30 min)</td>
 <td><code>poll_nvd_minutes</code></td>
 </tr>
