@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#231">2.3.1</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#230">2.3.0</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#223">2.2.3</a>
@@ -236,6 +238,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="231">2.3.1</h3>
+<p>Fix: the <code>ubuntu</code> OVAL parser resolved no package criterion on the real Canonical feed (<code>with_package_criteria: 0</code>, hence 0 records ingested) because package names and fixed versions are carried by <code>&lt;constant_variable&gt;</code> entries and referenced via <code>var_ref</code> (objects are <code>dpkginfo_object</code> with <code>&lt;name var_ref=...&gt;</code>, not inline text). <code>parse_oval_cves</code> now resolves <code>var_ref</code> through the <code>&lt;variables&gt;</code> section; the test fixture was aligned on the real <code>dpkginfo</code> + <code>constant_variable</code> shape (verified by dumping <code>com.ubuntu.resolute.cve.oval.xml.bz2</code>: 24 456 definitions, 3 386 tests).</p>
 <h3 id="230">2.3.0</h3>
 <p>The <code>ubuntu</code> connector now polls the Canonical OVAL CVE feed instead of <code>ubuntu.com/security/cves.json</code>: one conditional GET (ETag/Last-Modified, 304 = unchanged) per Ubuntu release declared in the inventory (<code>os: {family: ubuntu, release: &lt;codename&gt;}</code> per asset; <code>CTI_UBUNTU_RELEASE</code> stays the fallback when no asset declares one), <code>security-metadata.canonical.com</code> added to the egress allowlist. Only CVEs whose release is vulnerable and not yet fixed are emitted (OVAL package criterion without a fixed-version state); packages with a published fix keep status <code>released</code> + <code>versionEndExcluding</code>. Records use the tracker payload shape, so the normalizer is unchanged apart from reading the per-record release (<code>payload["_release"]</code>). The per-release cursor is the JSON map of the OVAL validators; partial multi-release failures keep the fetched records with <code>truncated=True</code>. Focus mode <code>fetch(cves=[...])</code> still uses the per-CVE <code>cves.json</code> endpoint. Egress host <code>security-metadata.canonical.com</code> added to <code>networkPolicy.hosts</code>.</p>
 <h3 id="223">2.2.3</h3>
