@@ -62,12 +62,32 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
+def _resolve_value(el: ET.Element, variables: dict[str, list[str]]) -> str | None:
+    """Text of an OVAL value element, following var_ref into the variables
+    section when the text is not inline (Canonical emits package names and
+    versions as constant variables)."""
+    text = (el.text or "").strip()
+    if text:
+        return text
+    ref = el.get("var_ref")
+    if ref and ref in variables and variables[ref]:
+        return variables[ref][0]
+    return None
+
+
 def parse_oval_cves(data: bytes, release: str) -> list[dict]:
     """Parse a Canonical CVE OVAL document (bz2-compressed) and return one
     tracker-shaped payload per CVE that is vulnerable and not yet fixed for
     `release`. Packages with a published fix keep status "released" and the
     fixed version in the status description; packages without a fix get
-    status "needed" (all versions affected)."""
+    status "needed" (all versions affected).
+
+    Real-feed shape (verified against com.ubuntu.resolute.cve.oval.xml.bz2):
+    definitions are class="vulnerability", criteria hold an applicability
+    extend_definition plus package criteria; tests are linux-def dpkginfo_test
+    whose objects carry the package name via <name var_ref=...> resolved in
+    the <variables> section; a dpkginfo_state with <evr operation="less than">
+    means "vulnerable when installed version < fixed" (fix published)."""
     root = ET.fromstring(bz2.decompress(data))
 
     tests: dict[str, ET.Element] = {}
@@ -88,6 +108,14 @@ def parse_oval_cves(data: bytes, release: str) -> list[dict]:
         for state in states_el:
             if state.get("id"):
                 states[state.get("id")] = state
+    variables: dict[str, list[str]] = {}
+    variables_el = root.find("oval:variables", OVAL_NS)
+    if variables_el is not None:
+        for var in variables_el:
+            if var.get("id"):
+                variables[var.get("id")] = [
+                    (v.text or "").strip() for v in var if _local(v.tag) == "value"
+                ]
 
     payloads: list[dict] = []
     definitions_el = root.find("oval:definitions", OVAL_NS)
@@ -137,7 +165,7 @@ def parse_oval_cves(data: bytes, release: str) -> list[dict]:
             name = None
             for child in obj:
                 if _local(child.tag) == "name":
-                    name = (child.text or "").strip()
+                    name = _resolve_value(child, variables)
             if not name:
                 continue
             fixed = None
@@ -146,7 +174,7 @@ def parse_oval_cves(data: bytes, release: str) -> list[dict]:
                 if state is not None:
                     for child in state:
                         if _local(child.tag) == "evr" and child.get("operation") == "less than":
-                            fixed = (child.text or "").strip()
+                            fixed = _resolve_value(child, variables)
             entry = packages.setdefault(name, {"name": name, "statuses": []})
             entry["statuses"].append(
                 {

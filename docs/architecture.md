@@ -6,6 +6,10 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 2.3.1
+
+Fix: the `ubuntu` OVAL parser resolved no package criterion on the real Canonical feed (`with_package_criteria: 0`, hence 0 records ingested) because package names and fixed versions are carried by `<constant_variable>` entries and referenced via `var_ref` (objects are `dpkginfo_object` with `<name var_ref=...>`, not inline text). `parse_oval_cves` now resolves `var_ref` through the `<variables>` section; the test fixture was aligned on the real `dpkginfo` + `constant_variable` shape (verified by dumping `com.ubuntu.resolute.cve.oval.xml.bz2`: 24 456 definitions, 3 386 tests).
+
 ### 2.3.0
 
 The `ubuntu` connector now polls the Canonical OVAL CVE feed instead of `ubuntu.com/security/cves.json`: one conditional GET (ETag/Last-Modified, 304 = unchanged) per Ubuntu release declared in the inventory (`os: {family: ubuntu, release: <codename>}` per asset; `CTI_UBUNTU_RELEASE` stays the fallback when no asset declares one), `security-metadata.canonical.com` added to the egress allowlist. Only CVEs whose release is vulnerable and not yet fixed are emitted (OVAL package criterion without a fixed-version state); packages with a published fix keep status `released` + `versionEndExcluding`. Records use the tracker payload shape, so the normalizer is unchanged apart from reading the per-record release (`payload["_release"]`). The per-release cursor is the JSON map of the OVAL validators; partial multi-release failures keep the fetched records with `truncated=True`. Focus mode `fetch(cves=[...])` still uses the per-CVE `cves.json` endpoint. Egress host `security-metadata.canonical.com` added to `networkPolicy.hosts`.
