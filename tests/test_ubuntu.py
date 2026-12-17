@@ -33,36 +33,51 @@ def oval_url(release):
 
 
 def oval_doc(release, definitions):
-    """Build a minimal Canonical CVE OVAL document.
+    """Build a Canonical CVE OVAL document in the real feed shape (verified
+    against com.ubuntu.resolute.cve.oval.xml.bz2): linux-def dpkginfo_test,
+    package names and fixed versions carried by constant variables and
+    referenced via var_ref.
 
     definitions: list of {"cve", "desc", "packages": [{"name", "fixed"|None}]}.
     fixed=None -> no state (package vulnerable, no fix published).
     """
-    defs, tests, objects, states = [], [], [], []
+    defs, tests, objects, states, variables = [], [], [], [], []
     for i, d in enumerate(definitions, start=1):
         criteria = []
         for j, p in enumerate(d["packages"], start=1):
             tst, obj, ste = f"tst:{i}:{j}", f"obj:{i}:{j}", f"ste:{i}:{j}"
+            name_var, fixed_var = f"var:name:{i}:{j}", f"var:fixed:{i}:{j}"
+            variables.append(
+                f'<constant_variable id="oval:com.ubuntu.{release}:{name_var}" version="1">'
+                f"<value>{p['name']}</value></constant_variable>"
+            )
             state_xml = ""
             if p.get("fixed"):
+                variables.append(
+                    f'<constant_variable id="oval:com.ubuntu.{release}:{fixed_var}" version="1">'
+                    f"<value>{p['fixed']}</value></constant_variable>"
+                )
                 states.append(
-                    f'<linux:rpminfo_state id="oval:com.ubuntu.{release}:{ste}" version="1">'
-                    f'<linux:evr datatype="evr_string" operation="less than">{p["fixed"]}'
-                    f"</linux:evr></linux:rpminfo_state>"
+                    f'<linux:dpkginfo_state id="oval:com.ubuntu.{release}:{ste}" version="1">'
+                    f'<linux:evr datatype="debian_evr_string" operation="less than" '
+                    f'var_ref="oval:com.ubuntu.{release}:{fixed_var}"/>'
+                    f"</linux:dpkginfo_state>"
                 )
                 state_xml = f'<linux:state state_ref="oval:com.ubuntu.{release}:{ste}"/>'
             objects.append(
-                f'<linux:rpminfo_object id="oval:com.ubuntu.{release}:{obj}" version="1">'
-                f"<linux:name>{p['name']}</linux:name></linux:rpminfo_object>"
+                f'<linux:dpkginfo_object id="oval:com.ubuntu.{release}:{obj}" version="1">'
+                f'<linux:name var_ref="oval:com.ubuntu.{release}:{name_var}"/>'
+                f"</linux:dpkginfo_object>"
             )
             tests.append(
-                f'<linux:rpminfo_test id="oval:com.ubuntu.{release}:{tst}" version="1" '
-                f'check="at least one">'
+                f'<linux:dpkginfo_test id="oval:com.ubuntu.{release}:{tst}" version="1" '
+                f'check="at least one" check_existence="at_least_one_exists">'
                 f'<linux:object object_ref="oval:com.ubuntu.{release}:{obj}"/>{state_xml}'
-                f"</linux:rpminfo_test>"
+                f"</linux:dpkginfo_test>"
             )
             criteria.append(
-                f'<criterion test_ref="oval:com.ubuntu.{release}:{tst}" comment="{p["name"]}"/>'
+                f'<criterion test_ref="oval:com.ubuntu.{release}:{tst}" '
+                f'comment="{p["name"]} source package in {release}"/>'
             )
         defs.append(
             f'<definition class="vulnerability" id="oval:com.ubuntu.{release}:def:{i}" version="1">'
@@ -78,6 +93,7 @@ def oval_doc(release, definitions):
         f"<tests>{''.join(tests)}</tests>"
         f"<objects>{''.join(objects)}</objects>"
         f"<states>{''.join(states)}</states>"
+        f"<variables>{''.join(variables)}</variables>"
         "</oval_definitions>"
     ).encode()
 
