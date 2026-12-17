@@ -289,7 +289,12 @@ does not duplicate assets — the source is attached to the existing entry.
 
 REST: `POST /v1/sbom` accepts a direct JSON upload (`Content-Type:
 application/json`) or a JSON body `{"url": "https://.../sbom.json"}` to fetch
-the SBOM from a URL. Unknown formats are rejected with HTTP 422.
+the SBOM from a URL. URL fetching requires `CTI_SBOM_URL_ALLOWLIST` to contain
+the **exact full URL** (scheme + host + path) of the SBOM to fetch: only
+configured URLs are ever fetched (SSRF protection), an empty allowlist disables
+URL ingestion (direct JSON uploads keep working), and fetched hosts must still
+resolve to public IPs. Unsafe or non-allowlisted URLs get HTTP 422. Unknown
+formats are rejected with HTTP 422.
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
