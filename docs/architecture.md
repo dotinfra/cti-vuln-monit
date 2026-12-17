@@ -8,7 +8,7 @@ on a running instance. The version is configured in exactly two files:
 
 ### 2.4.0
 
-Default Mistral model changed to mistral-5-nano (1M context, was mistral-small-latest with 256k). Mistral 5 Nano is an open-weight 95B (6.7B active) MoE model built for high-volume, latency- and cost-sensitive workloads. Updated config default, Helm values, tests, and documentation.
+Default Mistral model changed to mistral-5-nano (1M context, was mistral-small-latest with 256k), with reasoning effort set to max (API default: high). Mistral 5 Nano is an open-weight 95B (6.7B active) MoE model built for high-volume, latency- and cost-sensitive workloads. Max reasoning can increase output tokens and latency. Updated config defaults, Helm values, tests, and documentation.
 
 ### 2.3.1
 
@@ -399,7 +399,7 @@ Live validation procedure (requires the operator's real line, cannot run in CI):
 
 ## 6. AI analysis service (Mistral, Pro subscription)
 
-- Integration: official Python SDK, pinned to mistralai>=3,<4 (3.x = Speakeasy SDK; the client import is version-aware: top-level `Mistral` below 3.x, `mistralai.client.Mistral` in 3.x where the package became a namespace package; the <4 bound guards against the next breaking major); client Mistral(api_key=MISTRAL_API_KEY); access under the operator's Mistral Pro subscription; default model mistral-5-nano (1M context), pinned in config; JSON-structured outputs.
+- Integration: official Python SDK, pinned to mistralai>=3,<4 (3.x = Speakeasy SDK; the client import is version-aware: top-level `Mistral` below 3.x, `mistralai.client.Mistral` in 3.x where the package became a namespace package; the <4 bound guards against the next breaking major); client Mistral(api_key=MISTRAL_API_KEY); access under the operator's Mistral Pro subscription; default model mistral-5-nano (1M context) with reasoning effort max, pinned in config; JSON-structured outputs.
 - Position in the pipeline: after matching. For P2/P3 the analysis runs before notification and may feed the P1 rule branch; for P0/P1 it runs after the immediate notification has been sent — the emergency send is never delayed by the AI call — and triggers one enriched re-send per channel (see section 7). Trigger: confirmed inventory matches only and digest drafting — never the full CVE stream.
 - Tasks and outputs: relevance_check (verdict + confidence, feeds false-positive filtering), http_exploitability (verdict + rationale, feeds the P1 rule branch), summary (one line for SMS, one paragraph for email), digest_draft (daily email synthesis). The summary also powers the enriched P0/P1 re-send ("<channel>_enriched" notifications, PRD FR-6).
 - Cost controls: content-hash cache (no re-analysis of unchanged input); daily usage budget with circuit breaker — when exceeded, the analyzer is bypassed for the rest of the day (subscription plans still carry rate limits); token usage recorded per analysis and exported as a metric.

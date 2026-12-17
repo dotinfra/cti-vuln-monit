@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     mistral_api_key: str | None = None
     # 1M context is enough for the analyzer prompts (description truncated to 2000 chars)
     mistral_model: str = "mistral-5-nano"
-    mistral_reasoning_effort: str | None = None
+    mistral_reasoning_effort: str | None = "max"
     ai_daily_token_budget: int = 400_000
 
     @field_validator("api_token", "webhook_secret")
@@ -68,8 +68,8 @@ class Settings(BaseSettings):
         if value is None or value == "":
             return None
         value = str(value).strip().lower()
-        if value not in ("none", "high"):
-            raise ValueError("mistral_reasoning_effort must be 'none' or 'high'")
+        if value not in ("none", "low", "high", "max"):
+            raise ValueError("mistral_reasoning_effort must be 'none', 'low', 'high' or 'max'")
         return value
 
     # Object Storage (Tier C) — Scaleway S3-compatible, Paris region
