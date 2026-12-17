@@ -43,8 +43,8 @@ class Settings(BaseSettings):
 
     # AI analyzer (FR-11) — Mistral Pro subscription
     mistral_api_key: str | None = None
-    # 256k context is enough for the analyzer prompts (description truncated to 2000 chars)
-    mistral_model: str = "mistral-small-latest"
+    # 1M context is enough for the analyzer prompts (description truncated to 2000 chars)
+    mistral_model: str = "mistral-5-nano"
     mistral_reasoning_effort: str | None = None
     ai_daily_token_budget: int = 400_000
 

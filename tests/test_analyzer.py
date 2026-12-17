@@ -24,7 +24,7 @@ def make_settings(tmp_path, api_key="test-key", token_budget=200_000, reasoning_
     return Settings(
         sqlite_path=str(tmp_path / "analyzer.db"),
         mistral_api_key=api_key,
-        mistral_model="mistral-small-latest",
+        mistral_model="mistral-5-nano",
         mistral_reasoning_effort=reasoning_effort,
         ai_daily_token_budget=token_budget,
     )
@@ -126,7 +126,7 @@ def test_budget_breaker_stops_analysis_without_api_call(session, world, decision
             vulnerability_id=vuln.id,
             asset_id=asset.id,
             kind="match_analysis",
-            model="mistral-small-latest",
+            model="mistral-5-nano",
             content_hash="x",
             verdict="{}",
             tokens_in=150,
@@ -290,7 +290,7 @@ def test_model_and_tokens_recorded_per_analysis(session, world, decision, tmp_pa
     session.commit()
 
     row = session.scalar(select(AiAnalysis))
-    assert row.model == "mistral-small-latest"
+    assert row.model == "mistral-5-nano"
     assert row.tokens_in == 333
     assert row.tokens_out == 222
     assert row.confidence == 0.9
@@ -327,7 +327,7 @@ def test_reasoning_effort_forwarded_when_configured(session, world, decision, tm
     result = analyzer.analyze_match(vuln, match, asset, decision)
     assert result is not None
     assert client.last_kwargs["reasoning_effort"] == "high"
-    assert client.last_kwargs["model"] == "mistral-small-latest"
+    assert client.last_kwargs["model"] == "mistral-5-nano"
 
 
 def test_reasoning_effort_omitted_by_default(session, world, decision, tmp_path):

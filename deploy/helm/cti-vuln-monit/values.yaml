@@ -50,8 +50,8 @@ config:
   # Tier A config, mounted from the chart ConfigMap (templates/configmap.yaml)
   CTI_INVENTORY_PATH: /app/inventory.yaml
   CTI_RULES_PATH: /app/rules
-  CTI_MISTRAL_MODEL: mistral-small-latest   # 256k context, enough for the analyzer prompts
-  # empty = API default (none for mistral-small-latest); "high" enables reasoning (more output tokens and latency)
+  CTI_MISTRAL_MODEL: mistral-5-nano   # 1M context, enough for the analyzer prompts
+  # empty = API default (none for mistral-5-nano); "high" enables reasoning (more output tokens and latency)
   CTI_MISTRAL_REASONING_EFFORT: ""
   CTI_AI_DAILY_TOKEN_BUDGET: "400000"      # doubled default to absorb reasoning tokens
   CTI_S3_ENDPOINT: https://s3.fr-par.scw.cloud
