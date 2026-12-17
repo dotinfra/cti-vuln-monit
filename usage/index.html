@@ -355,7 +355,12 @@ keyword fallback). Ingestion is <strong>idempotent</strong>: re-importing the sa
 does not duplicate assets — the source is attached to the existing entry.</p>
 <p>REST: <code>POST /v1/sbom</code> accepts a direct JSON upload (<code>Content-Type:
 application/json</code>) or a JSON body <code>{"url": "https://.../sbom.json"}</code> to fetch
-the SBOM from a URL. Unknown formats are rejected with HTTP 422.</p>
+the SBOM from a URL. URL fetching requires <code>CTI_SBOM_URL_ALLOWLIST</code> to contain
+the <strong>exact full URL</strong> (scheme + host + path) of the SBOM to fetch: only
+configured URLs are ever fetched (SSRF protection), an empty allowlist disables
+URL ingestion (direct JSON uploads keep working), and fetched hosts must still
+resolve to public IPs. Unsafe or non-allowlisted URLs get HTTP 422. Unknown
+formats are rejected with HTTP 422.</p>
 <pre><code class="language-bash">curl -s -X POST -H &quot;Authorization: Bearer $TOKEN&quot; -H 'Content-Type: application/json' \
   --data @sbom.cdx.json &quot;$BASE/v1/sbom&quot;
 </code></pre>
