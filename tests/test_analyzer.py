@@ -20,11 +20,11 @@ from cti.pipeline.priority import PriorityDecision, compute_priority
 CVE_ID = "CVE-2026-109620"
 
 
-def make_settings(tmp_path, api_key="test-key", token_budget=200_000, reasoning_effort=None):
+def make_settings(tmp_path, api_key="test-key", token_budget=200_000, reasoning_effort="high"):
     return Settings(
         sqlite_path=str(tmp_path / "analyzer.db"),
         mistral_api_key=api_key,
-        mistral_model="mistral-small-latest",
+        mistral_model="mistral-5-nano",
         mistral_reasoning_effort=reasoning_effort,
         ai_daily_token_budget=token_budget,
     )
@@ -126,7 +126,7 @@ def test_budget_breaker_stops_analysis_without_api_call(session, world, decision
             vulnerability_id=vuln.id,
             asset_id=asset.id,
             kind="match_analysis",
-            model="mistral-small-latest",
+            model="mistral-5-nano",
             content_hash="x",
             verdict="{}",
             tokens_in=150,
@@ -290,7 +290,7 @@ def test_model_and_tokens_recorded_per_analysis(session, world, decision, tmp_pa
     session.commit()
 
     row = session.scalar(select(AiAnalysis))
-    assert row.model == "mistral-small-latest"
+    assert row.model == "mistral-5-nano"
     assert row.tokens_in == 333
     assert row.tokens_out == 222
     assert row.confidence == 0.9
@@ -327,12 +327,21 @@ def test_reasoning_effort_forwarded_when_configured(session, world, decision, tm
     result = analyzer.analyze_match(vuln, match, asset, decision)
     assert result is not None
     assert client.last_kwargs["reasoning_effort"] == "high"
-    assert client.last_kwargs["model"] == "mistral-small-latest"
+    assert client.last_kwargs["model"] == "mistral-5-nano"
 
 
-def test_reasoning_effort_omitted_by_default(session, world, decision, tmp_path):
+def test_reasoning_effort_high_by_default(session, world, decision, tmp_path):
     vuln, asset, match = world
     settings = make_settings(tmp_path)
+    client = FakeClient()
+    analyzer = analyzer_with(session, settings, client)
+    analyzer.analyze_match(vuln, match, asset, decision)
+    assert client.last_kwargs["reasoning_effort"] == "high"
+
+
+def test_reasoning_effort_omitted_when_disabled(session, world, decision, tmp_path):
+    vuln, asset, match = world
+    settings = make_settings(tmp_path, reasoning_effort=None)
     client = FakeClient()
     analyzer = analyzer_with(session, settings, client)
     analyzer.analyze_match(vuln, match, asset, decision)
@@ -399,9 +408,11 @@ def test_reasoning_effort_config_validation(tmp_path):
 
     assert effort("a.db", "HIGH").mistral_reasoning_effort == "high"
     assert effort("b.db", "").mistral_reasoning_effort is None
-    assert Settings(sqlite_path=str(tmp_path / "c.db")).mistral_reasoning_effort is None
+    assert effort("c.db", "max").mistral_reasoning_effort == "max"
+    assert effort("d.db", "none").mistral_reasoning_effort == "none"
+    assert Settings(sqlite_path=str(tmp_path / "e.db")).mistral_reasoning_effort == "high"
     with pytest.raises(ValueError):
-        effort("d.db", "max")
+        effort("f.db", "invalid")
 
 
 def test_default_budget_is_doubled(tmp_path):

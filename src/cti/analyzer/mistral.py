@@ -29,7 +29,7 @@ def _message_content(response) -> str:
 
     mistralai < 3 returns a plain string; >= 3 (Speakeasy SDK) may return a
     list of content chunks (TextContent parts with a .text attribute).
-    ThinkChunk parts (reasoning_effort="high") carry no .text and are skipped.
+    ThinkChunk parts (reasoning effort enabled) carry no .text and are skipped.
     """
     content = response.choices[0].message.content
     if isinstance(content, list):

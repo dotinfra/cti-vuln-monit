@@ -6,6 +6,10 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 2.4.0
+
+Default Mistral model changed to mistral-5-nano (1M context, was mistral-small-latest with 256k), with reasoning effort set to high (the API default). Mistral 5 Nano is an open-weight 95B (6.7B active) MoE model built for high-volume, latency- and cost-sensitive workloads. The max level remains available as an override for workloads that need more reasoning. Updated config defaults, Helm values, tests, and documentation.
+
 ### 2.3.1
 
 Fix: the `ubuntu` OVAL parser resolved no package criterion on the real Canonical feed (`with_package_criteria: 0`, hence 0 records ingested) because package names and fixed versions are carried by `<constant_variable>` entries and referenced via `var_ref` (objects are `dpkginfo_object` with `<name var_ref=...>`, not inline text). `parse_oval_cves` now resolves `var_ref` through the `<variables>` section; the test fixture was aligned on the real `dpkginfo` + `constant_variable` shape (verified by dumping `com.ubuntu.resolute.cve.oval.xml.bz2`: 24 456 definitions, 3 386 tests).
@@ -395,7 +399,7 @@ Live validation procedure (requires the operator's real line, cannot run in CI):
 
 ## 6. AI analysis service (Mistral, Pro subscription)
 
-- Integration: official Python SDK, pinned to mistralai>=3,<4 (3.x = Speakeasy SDK; the client import is version-aware: top-level `Mistral` below 3.x, `mistralai.client.Mistral` in 3.x where the package became a namespace package; the <4 bound guards against the next breaking major); client Mistral(api_key=MISTRAL_API_KEY); access under the operator's Mistral Pro subscription; default model mistral-small-latest (256k context), pinned in config; JSON-structured outputs.
+- Integration: official Python SDK, pinned to mistralai>=3,<4 (3.x = Speakeasy SDK; the client import is version-aware: top-level `Mistral` below 3.x, `mistralai.client.Mistral` in 3.x where the package became a namespace package; the <4 bound guards against the next breaking major); client Mistral(api_key=MISTRAL_API_KEY); access under the operator's Mistral Pro subscription; default model mistral-5-nano (1M context) with reasoning effort high, pinned in config; JSON-structured outputs.
 - Position in the pipeline: after matching. For P2/P3 the analysis runs before notification and may feed the P1 rule branch; for P0/P1 it runs after the immediate notification has been sent — the emergency send is never delayed by the AI call — and triggers one enriched re-send per channel (see section 7). Trigger: confirmed inventory matches only and digest drafting — never the full CVE stream.
 - Tasks and outputs: relevance_check (verdict + confidence, feeds false-positive filtering), http_exploitability (verdict + rationale, feeds the P1 rule branch), summary (one line for SMS, one paragraph for email), digest_draft (daily email synthesis). The summary also powers the enriched P0/P1 re-send ("<channel>_enriched" notifications, PRD FR-6).
 - Cost controls: content-hash cache (no re-analysis of unchanged input); daily usage budget with circuit breaker — when exceeded, the analyzer is bypassed for the rest of the day (subscription plans still carry rate limits); token usage recorded per analysis and exported as a metric.
@@ -700,5 +704,5 @@ cti-vuln-monit/
 - Scaleway Virtual Instances pricing (context; compute now reused from the existing cluster): https://www.scaleway.com/en/pricing/virtual-instances/
 - Scaleway Storage pricing (Object Storage and Block Storage): https://www.scaleway.com/fr/tarifs/storage/ (Object Storage One Zone about 0.00803 EUR/GB/month, Glacier about 0.00254 EUR/GB/month, 75 GB free egress; Block Storage on the order of 0.10 EUR/GB/month per third-party reviews of the official page)
 - Scaleway Transactional Email SMTP configuration (relay smtp.tem.scaleway.com, ports 587 STARTTLS / 2465 TLS, Project ID as username, IAM secret key as password): https://www.scaleway.com/en/docs/transactional-email/reference-content/smtp-configuration/
-- Mistral AI SDK documentation: https://docs.mistral.ai/resources/sdks and https://github.com/mistralai/client-python (pip install mistralai, Mistral client, model identifiers such as mistral-small-latest)
+- Mistral AI SDK documentation: https://docs.mistral.ai/resources/sdks and https://github.com/mistralai/client-python (pip install mistralai, Mistral client, model identifiers such as mistral-5-nano)
 - Prices are indicative, pre-tax, and subject to change; the NFR-8 storage-only budget target absorbs minor price drift.
