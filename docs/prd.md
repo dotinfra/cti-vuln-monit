@@ -7,7 +7,7 @@
 | Owner | dotinfra |
 | Status | Open for review |
 
-Changelog: 1.0 — Default Mistral model changed to mistral-5-nano (1M context; was mistral-small-latest), with reasoning effort max.
+Changelog: 1.0 — Default Mistral model changed to mistral-5-nano (1M context; was mistral-small-latest), with reasoning effort high.
 Changelog: 0.8 — Tier A configuration (inventory, rules) moved into the Helm chart values (tierA block in values.yaml) and deployed as a ConfigMap mounted at /app; the image does not embed them.
 Changelog: 0.7 — Tier A files (inventory, rules) moved into the Helm chart (deploy/helm/cti-vuln-monit/files/) and deployed as a ConfigMap mounted at /app; the image no longer embeds them.
 Changelog: 0.9 — Default Mistral model set to mistral-small-latest (256k context is enough for the analyzer prompts; was mistral-large-4-0).
@@ -87,7 +87,7 @@ Primary: infrastructure, platform, and SecOps engineers of small teams (dotinfra
 - FR-9 Incoming webhooks: POST /v1/webhooks/{source}, HMAC signature verification, supported schemas: generic CVE report, OSV record, custom scanner finding; rate-limited; raw payloads retained for audit; acknowledgment (HTTP 202) within 5 seconds, processing asynchronous.
 - FR-10 Operations: idempotent ingestion (safe re-runs), notification log, structured logs, metrics endpoint.
 - FR-11 AI analysis service (Mistral, Pro subscription):
-  - Access through the operator's Mistral Pro subscription (API key issued under the Pro plan); official Python SDK (mistralai package); default model mistral-5-nano (1M context) with reasoning effort max, pinned and configurable.
+  - Access through the operator's Mistral Pro subscription (API key issued under the Pro plan); official Python SDK (mistralai package); default model mistral-5-nano (1M context) with reasoning effort high, pinned and configurable.
   - Scope: analysis is restricted to confirmed inventory matches (candidates for P0/P1) — not the full CVE stream — to bound usage.
   - Tasks: (a) relevance verification of keyword matches, to reduce false positives; (b) HTTP-exploitability assessment beyond static keywords; (c) concise summary of the finding (English or French) for SMS, email, and API/MCP responses; (d) drafting of the daily digest synthesis; (e) for P0/P1, after the immediate notification has been sent, re-send an enriched copy carrying the summary (the immediate send is never delayed by the AI call).
   - Cost and safety controls: content-hash caching (unchanged input is never re-analyzed); daily usage budget with circuit breaker (subscription plans still carry rate limits); graceful degradation to the deterministic keyword pipeline on API failure, timeout, or budget exhaustion; results stored and attributed (model, verdict, confidence, token usage).

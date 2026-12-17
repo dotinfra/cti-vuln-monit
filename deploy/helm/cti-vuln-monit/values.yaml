@@ -52,7 +52,7 @@ config:
   CTI_RULES_PATH: /app/rules
   CTI_MISTRAL_MODEL: mistral-5-nano   # 1M context, enough for the analyzer prompts
   # none/low/high/max; empty = API default (high); "max" uses more output tokens and latency
-  CTI_MISTRAL_REASONING_EFFORT: "max"
+  CTI_MISTRAL_REASONING_EFFORT: "high"
   CTI_AI_DAILY_TOKEN_BUDGET: "400000"      # doubled default to absorb reasoning tokens
   CTI_S3_ENDPOINT: https://s3.fr-par.scw.cloud
   CTI_S3_BUCKET: cti-vuln-monit

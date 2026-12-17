@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     mistral_api_key: str | None = None
     # 1M context is enough for the analyzer prompts (description truncated to 2000 chars)
     mistral_model: str = "mistral-5-nano"
-    mistral_reasoning_effort: str | None = "max"
+    mistral_reasoning_effort: str | None = "high"
     ai_daily_token_budget: int = 400_000
 
     @field_validator("api_token", "webhook_secret")

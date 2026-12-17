@@ -20,7 +20,7 @@ from cti.pipeline.priority import PriorityDecision, compute_priority
 CVE_ID = "CVE-2026-109620"
 
 
-def make_settings(tmp_path, api_key="test-key", token_budget=200_000, reasoning_effort="max"):
+def make_settings(tmp_path, api_key="test-key", token_budget=200_000, reasoning_effort="high"):
     return Settings(
         sqlite_path=str(tmp_path / "analyzer.db"),
         mistral_api_key=api_key,
@@ -330,13 +330,13 @@ def test_reasoning_effort_forwarded_when_configured(session, world, decision, tm
     assert client.last_kwargs["model"] == "mistral-5-nano"
 
 
-def test_reasoning_effort_max_by_default(session, world, decision, tmp_path):
+def test_reasoning_effort_high_by_default(session, world, decision, tmp_path):
     vuln, asset, match = world
     settings = make_settings(tmp_path)
     client = FakeClient()
     analyzer = analyzer_with(session, settings, client)
     analyzer.analyze_match(vuln, match, asset, decision)
-    assert client.last_kwargs["reasoning_effort"] == "max"
+    assert client.last_kwargs["reasoning_effort"] == "high"
 
 
 def test_reasoning_effort_omitted_when_disabled(session, world, decision, tmp_path):
@@ -410,7 +410,7 @@ def test_reasoning_effort_config_validation(tmp_path):
     assert effort("b.db", "").mistral_reasoning_effort is None
     assert effort("c.db", "max").mistral_reasoning_effort == "max"
     assert effort("d.db", "none").mistral_reasoning_effort == "none"
-    assert Settings(sqlite_path=str(tmp_path / "e.db")).mistral_reasoning_effort == "max"
+    assert Settings(sqlite_path=str(tmp_path / "e.db")).mistral_reasoning_effort == "high"
     with pytest.raises(ValueError):
         effort("f.db", "invalid")
 
