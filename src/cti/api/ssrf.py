@@ -29,6 +29,11 @@ def _is_safe_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     )
 
 
+def _entry_host(entry: str) -> str:
+    """Return the hostname of an allowlist entry (bare domains pass through)."""
+    return urlparse(entry).hostname or entry
+
+
 def validate_fetch_url(url: str, allowlist: list[str] | None = None) -> str:
     """Validate that *url* is safe to fetch from the server.
 
@@ -48,7 +53,8 @@ def validate_fetch_url(url: str, allowlist: list[str] | None = None) -> str:
 
     if allowlist:
         allowed = any(
-            hostname == entry or hostname.endswith("." + entry)
+            hostname == _entry_host(entry)
+            or hostname.endswith("." + _entry_host(entry))
             for entry in allowlist
         )
         if not allowed:
@@ -73,3 +79,25 @@ def validate_fetch_url(url: str, allowlist: list[str] | None = None) -> str:
             raise UnsafeUrlError(f"host '{hostname}' resolves to a non-public address ({ip})")
 
     return url
+
+
+def resolve_fetch_url(url: str, allowlist: list[str] | None = None) -> str:
+    """Return the server-controlled allowlisted URL to fetch instead of *url*.
+
+    Runs the full validate_fetch_url checks (scheme, DNS, public IPs, allowlist
+    host) as defense-in-depth, then requires *url* to be an exact match of a
+    configured allowlist entry and returns that entry so the HTTP client only
+    ever sees a server-configured string (no user-tainted data at the sink).
+    """
+    validate_fetch_url(url, allowlist)
+    allowed = tuple(allowlist or ())
+    for entry in allowed:
+        if entry == url:
+            return entry
+    if not allowed:
+        raise UnsafeUrlError(
+            "URL ingestion is disabled: sbom_url_allowlist is empty"
+        )
+    raise UnsafeUrlError(
+        "URL is not in the allowlist (exact full-URL match required)"
+    )

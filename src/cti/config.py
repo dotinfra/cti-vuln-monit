@@ -137,10 +137,11 @@ class Settings(BaseSettings):
     image_tag: str = ""
     chart_version: str = ""
 
-    # SBOM URL fetch (POST /v1/sbom with {"url": "..."}): optional allowlist of
-    # domains the server is allowed to fetch SBOMs from (SSRF protection).
-    # Empty (default) allows any public host; private/loopback IPs are always
-    # rejected regardless (see api/ssrf.py).
+    # SBOM URL fetch (POST /v1/sbom with {"url": "..."}): allowlist of full URLs
+    # (exact string match) the server is allowed to fetch SBOMs from (SSRF
+    # protection: only the configured string is ever fetched). Empty (default)
+    # disables URL-based ingestion; direct JSON uploads are unaffected.
+    # Fetched hosts must still resolve to public IPs (see api/ssrf.py).
     sbom_url_allowlist: list[str] = []
 
     # Inventory hot-reload scope (POST /v1/inventory/reload): only vulnerabilities

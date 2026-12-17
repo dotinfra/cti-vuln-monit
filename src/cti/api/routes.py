@@ -530,15 +530,13 @@ async def ingest_sbom(request: Request) -> HALResponse:
             and not payload.get("bomFormat")
             and not payload.get("spdxVersion")
         ):
-            from .ssrf import UnsafeUrlError, validate_fetch_url
+            from .ssrf import UnsafeUrlError, resolve_fetch_url
 
             sbom_url = payload["url"]
-            allowlist = tuple(settings.sbom_url_allowlist or ())
             try:
-                validate_fetch_url(sbom_url, allowlist)
-                resolved_sbom_url = next((u for u in allowlist if u == sbom_url), None)
-                if resolved_sbom_url is None:
-                    raise UnsafeUrlError("URL is not in the configured allowlist")
+                resolved_sbom_url = resolve_fetch_url(
+                    sbom_url, settings.sbom_url_allowlist
+                )
             except UnsafeUrlError as exc:
                 raise HTTPException(status_code=422, detail=f"unsafe SBOM URL: {exc}") from None
             async with httpx.AsyncClient(timeout=30.0) as client:

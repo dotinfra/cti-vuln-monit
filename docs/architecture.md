@@ -24,7 +24,7 @@ Fix: the `cti_alerts{acknowledged="true"}` gauge undercounted acknowledged alert
 
 ### 2.2.1
 
-Security fix (CodeQL full SSRF): the `POST /v1/sbom` `{"url": "..."}` fetch path validated nothing before calling httpx, letting an authenticated caller target internal services or non-HTTP schemes. New `src/cti/api/ssrf.py` with `validate_fetch_url()` — http/https scheme allowlist, DNS resolution rejecting private/loopback/link-local/reserved/unspecified IPs, optional domain allowlist via `CTI_SBOM_URL_ALLOWLIST`; unsafe URLs now get HTTP 422. Tests: 15 SSRF tests (unit + endpoint).
+Security fix (CodeQL full SSRF): the `POST /v1/sbom` `{"url": "..."}` fetch path validated nothing before calling httpx, letting an authenticated caller target internal services or non-HTTP schemes. New `src/cti/api/ssrf.py` with `validate_fetch_url()` — http/https scheme allowlist, DNS resolution rejecting private/loopback/link-local/reserved/unspecified IPs, optional domain allowlist via `CTI_SBOM_URL_ALLOWLIST`; unsafe URLs now get HTTP 422. Hardened (PR #36): `resolve_fetch_url()` additionally requires an exact full-URL match against `CTI_SBOM_URL_ALLOWLIST` and only the configured string is fetched (no user-tainted data reaches httpx); an empty allowlist disables URL-based SBOM ingestion, direct JSON uploads are unaffected. Tests: 15 SSRF tests (unit + endpoint).
 
 ### 2.2.0
 

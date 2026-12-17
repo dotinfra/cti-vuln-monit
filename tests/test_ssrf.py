@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
+import httpx
 import pytest
+import respx
 from fastapi.testclient import TestClient
 
 from cti.api import create_app
-from cti.api.ssrf import UnsafeUrlError, validate_fetch_url
+from cti.api.ssrf import UnsafeUrlError, resolve_fetch_url, validate_fetch_url
 from cti.config import Settings
 
 TOKEN = "test-token"
@@ -102,6 +104,58 @@ class TestValidateFetchUrl:
                 validate_fetch_url("https://nonexistent.invalid/sbom.json")
 
 
+ALLOWED_SBOM_URL = "https://trusted.example.com/sbom.json"
+
+SBOM_DOCUMENT = {
+    "bomFormat": "CycloneDX",
+    "specVersion": "1.5",
+    "components": [
+        {
+            "type": "library",
+            "name": "lodash",
+            "version": "4.17.21",
+            "purl": "pkg:npm/lodash@4.17.21",
+        }
+    ],
+}
+
+
+def _public_dns():
+    return patch(
+        "socket.getaddrinfo",
+        return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+    )
+
+
+class TestResolveFetchUrl:
+    def test_exact_match_returns_allowlisted_entry(self):
+        with _public_dns():
+            resolved = resolve_fetch_url(
+                ALLOWED_SBOM_URL, allowlist=[ALLOWED_SBOM_URL]
+            )
+        assert resolved == ALLOWED_SBOM_URL
+
+    def test_rejects_url_not_exact_match(self):
+        with _public_dns():
+            with pytest.raises(UnsafeUrlError, match="exact full-URL match"):
+                resolve_fetch_url(
+                    "https://trusted.example.com/other.json",
+                    allowlist=[ALLOWED_SBOM_URL],
+                )
+
+    def test_rejects_any_url_when_allowlist_empty(self):
+        with _public_dns():
+            with pytest.raises(UnsafeUrlError, match="disabled"):
+                resolve_fetch_url("https://example.com/sbom.json", allowlist=[])
+
+    def test_still_runs_validation_checks(self):
+        with pytest.raises(UnsafeUrlError, match="non-public"):
+            resolve_fetch_url(
+                "http://169.254.169.254/latest/meta-data/",
+                allowlist=["http://169.254.169.254/latest/meta-data/"],
+            )
+
+
 class TestSbomEndpointSsrf:
     def test_rejects_loopback_url(self, tmp_path):
         client = _client(tmp_path)
@@ -134,7 +188,7 @@ class TestSbomEndpointSsrf:
         assert "unsafe SBOM URL" in resp.text
 
     def test_allowlist_enforced(self, tmp_path):
-        client = _client(tmp_path, sbom_url_allowlist=["trusted.example.com"])
+        client = _client(tmp_path, sbom_url_allowlist=[ALLOWED_SBOM_URL])
         resp = client.post(
             "/v1/sbom",
             content=json.dumps({"url": "https://untrusted.example.org/sbom.json"}),
@@ -142,3 +196,42 @@ class TestSbomEndpointSsrf:
         )
         assert resp.status_code == 422
         assert "allowlist" in resp.text
+
+    def test_url_ingestion_disabled_by_default(self, tmp_path):
+        client = _client(tmp_path)
+        with _public_dns():
+            resp = client.post(
+                "/v1/sbom",
+                content=json.dumps({"url": "https://example.com/sbom.json"}),
+                headers={**AUTH, "Content-Type": "application/json"},
+            )
+        assert resp.status_code == 422
+        assert "disabled" in resp.text
+
+    def test_rejects_allowlisted_host_but_wrong_path(self, tmp_path):
+        client = _client(tmp_path, sbom_url_allowlist=[ALLOWED_SBOM_URL])
+        with _public_dns():
+            resp = client.post(
+                "/v1/sbom",
+                content=json.dumps({"url": "https://trusted.example.com/other.json"}),
+                headers={**AUTH, "Content-Type": "application/json"},
+            )
+        assert resp.status_code == 422
+        assert "exact full-URL match" in resp.text
+
+    @respx.mock
+    def test_allowlisted_url_ingests_sbom(self, tmp_path):
+        respx.get(ALLOWED_SBOM_URL).mock(
+            return_value=httpx.Response(200, json=SBOM_DOCUMENT)
+        )
+        client = _client(tmp_path, sbom_url_allowlist=[ALLOWED_SBOM_URL])
+        with _public_dns():
+            resp = client.post(
+                "/v1/sbom",
+                content=json.dumps({"url": ALLOWED_SBOM_URL}),
+                headers={**AUTH, "Content-Type": "application/json"},
+            )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["format"] == "cyclonedx"
+        assert body["components"] == 1
