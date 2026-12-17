@@ -6,6 +6,10 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 2.3.0
+
+The `ubuntu` connector now polls the Canonical OVAL CVE feed instead of `ubuntu.com/security/cves.json`: one conditional GET (ETag/Last-Modified, 304 = unchanged) per Ubuntu release declared in the inventory (`os: {family: ubuntu, release: <codename>}` per asset; `CTI_UBUNTU_RELEASE` stays the fallback when no asset declares one), `security-metadata.canonical.com` added to the egress allowlist. Only CVEs whose release is vulnerable and not yet fixed are emitted (OVAL package criterion without a fixed-version state); packages with a published fix keep status `released` + `versionEndExcluding`. Records use the tracker payload shape, so the normalizer is unchanged apart from reading the per-record release (`payload["_release"]`). The per-release cursor is the JSON map of the OVAL validators; partial multi-release failures keep the fetched records with `truncated=True`. Focus mode `fetch(cves=[...])` still uses the per-CVE `cves.json` endpoint. Egress host `security-metadata.canonical.com` added to `networkPolicy.hosts`.
+
 ### 2.2.3
 
 Resilient, differential source fetching (ubuntu was timing out with HTTP 504 mid-paging and the whole cycle was then lost, cursor untouched). All paged connectors (ubuntu, ghsa, cveorg commits list, nvd window, epss chunks, osv details, certfr feeds) now return the records already retrieved when a later page/request fails — flagged `truncated=True` on the connector, counted by the new `cti_ingestion_partial_total{source}` metric — and the scheduler still ingests them; cursors/anchors only advance over the returned records (NVD returns no anchor on a partial fetch), so the next run resumes right after them without skipping anything (no holes). If the very first request fails, `fetch()` still raises and the cycle is skipped with the cursor untouched. Ubuntu specifically: the fetch now stops at the first CVE already fetched and not updated since the cursor (feed sorted by updated desc; strict `<` so records tied on the cursor timestamp are re-processed, never skipped), so a steady-state cycle is a single page instead of up to 100, and each page is retried once on transient 5xx. Dashboard panel « Source fetch failures » now also counts partials (`cti_ingestion_failures_total + cti_ingestion_partial_total`); metric table, deploy/grafana/README.md and this changelog updated per the metrics↔dashboard rule. Tests: early stop + cursor ties, partial/first-page-failure per connector, end-to-end pipeline run on a 504 page 2 (records ingested, partial counter incremented, persisted cursor = oldest retrieved), init of the new series.
@@ -292,7 +296,7 @@ flowchart LR
 | Component | Technology | Responsibility |
 |---|---|---|
 | Deployment (1 replica) | Python, Uvicorn + APScheduler in one pod | Hosts API, scheduler, and webhook receiver; single process avoids multi-writer SQLite |
-| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE tracker (ubuntu.com/security); SBOM ingestion (CycloneDX / SPDX upload, issue #27) feeds the inventory; return raw source records |
+| Connectors | httpx, feedparser | Fetch NVD API 2.0, KEV JSON, EPSS, OSV.dev, CERT-FR RSS, GHSA search, cvelistV5 commits + cveawg.mitre.org CVE records, Ubuntu CVE OVAL feed (security-metadata.canonical.com, per inventory release); SBOM ingestion (CycloneDX / SPDX upload, issue #27) feeds the inventory; return raw source records |
 | Normalizer | Pure functions | Map source records to canonical model; dedup by CVE ID and GHSA alias; archive raw payloads to Object Storage |
 | Storage | SQLite (WAL mode) on a PVC (RWO), SQLAlchemy, Alembic | Canonical vulnerability model, inventory cache, matches, alerts, notifications, AI analyses |
 | Object Storage client | S3-compatible client (boto3 or scaleway SDK) | Raw record archive (JSONL), daily DB snapshots; bucket in the Paris region; Glacier lifecycle after 90 days |
@@ -450,7 +454,7 @@ Scheduler jobs and cadences (APScheduler, `build_scheduler` in `src/cti/schedule
 | Job id | Sources / task | Trigger | Setting |
 |---|---|---|---|
 | `certfr` | CERT-FR | every `CTI_POLL_CERTFR_MINUTES` (default 15 min) | `poll_certfr_minutes` |
-| `nvd-kev-ghsa-cveorg-ubuntu` | NVD, CISA KEV, GHSA, CVE.org, Ubuntu tracker | every `CTI_POLL_NVD_MINUTES` (default 30 min) | `poll_nvd_minutes` |
+| `nvd-kev-ghsa-cveorg-ubuntu` | NVD, CISA KEV, GHSA, CVE.org, Ubuntu OVAL | every `CTI_POLL_NVD_MINUTES` (default 30 min) | `poll_nvd_minutes` |
 | `osv` | OSV.dev | every `CTI_POLL_OSV_MINUTES` (default 120 min) | `poll_osv_minutes` |
 | `epss` | FIRST EPSS | cron 04:15 | — |
 | `digest` | daily notification digest | cron 08:00 | — |

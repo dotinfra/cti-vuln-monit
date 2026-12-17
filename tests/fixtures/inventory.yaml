@@ -5,6 +5,7 @@
 assets:
   - name: web-01
     kind: runtime
+    os: {family: ubuntu, release: resolute}
     identifiers:
       keywords: [php]
     version_ranges:

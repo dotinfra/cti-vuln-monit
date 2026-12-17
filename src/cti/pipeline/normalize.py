@@ -425,11 +425,14 @@ def _ubuntu_affected(payload: dict, release: str) -> list[dict]:
 
 
 def _ubuntu(session: Session, record) -> list[Vulnerability]:
-    """Normalize an Ubuntu CVE tracker record (ubuntu.com/security/cves/<id>.json)."""
+    """Normalize an Ubuntu record: tracker shape from cves.json, or the same
+    shape synthesized from the OVAL feed (payload["_release"] carries the
+    release the record was emitted for; falls back to CTI_UBUNTU_RELEASE)."""
     from ..config import get_settings
 
-    release = get_settings().ubuntu_release
     payload = record.payload
+    release = payload.get("_release") or get_settings().ubuntu_release
+    release = str(release).lower()
     vuln = get_or_create_vulnerability(session, record.external_id.upper())
     description = payload.get("description") or ""
     if description:
