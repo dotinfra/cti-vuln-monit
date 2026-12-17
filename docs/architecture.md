@@ -6,7 +6,7 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
-### Unreleased
+### 2.3.0
 
 The `ubuntu` connector now polls the Canonical OVAL CVE feed instead of `ubuntu.com/security/cves.json`: one conditional GET (ETag/Last-Modified, 304 = unchanged) per Ubuntu release declared in the inventory (`os: {family: ubuntu, release: <codename>}` per asset; `CTI_UBUNTU_RELEASE` stays the fallback when no asset declares one), `security-metadata.canonical.com` added to the egress allowlist. Only CVEs whose release is vulnerable and not yet fixed are emitted (OVAL package criterion without a fixed-version state); packages with a published fix keep status `released` + `versionEndExcluding`. Records use the tracker payload shape, so the normalizer is unchanged apart from reading the per-record release (`payload["_release"]`). The per-release cursor is the JSON map of the OVAL validators; partial multi-release failures keep the fetched records with `truncated=True`. Focus mode `fetch(cves=[...])` still uses the per-CVE `cves.json` endpoint. Egress host `security-metadata.canonical.com` added to `networkPolicy.hosts`.
 
