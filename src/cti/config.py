@@ -30,8 +30,9 @@ class Settings(BaseSettings):
     # 60 requests/hour anonymous to 5000 with a token
     github_token: str | None = None
 
-    # Ubuntu release codename polled in the Ubuntu CVE tracker
-    # (ubuntu.com/security/cves.json?version=<codename>)
+    # Fallback Ubuntu release codename for the OVAL connector when no inventory
+    # asset declares os: {family: ubuntu, release: <codename>}. The releases
+    # actually fetched are the union of the inventory declarations.
     ubuntu_release: str = "resolute"
 
     # Webhooks (FR-9). Empty default fails closed (verify_signature_any rejects

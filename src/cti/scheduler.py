@@ -32,6 +32,7 @@ from .db.models import Asset, ConnectorState, Match, Vulnerability
 from .metrics import INGESTION_SOURCES, flush_metrics, get_metrics
 from .notify import dispatcher
 from .pipeline.match import (
+    inventory_ubuntu_releases,
     load_inventory,
     match_vulnerability,
     persist_assets,
@@ -232,9 +233,7 @@ def _rematch_scope(session, settings) -> list | None:
     """
     if settings.rematch_window_days <= 0:
         return None
-    cutoff = (datetime.now(UTC) - timedelta(days=settings.rematch_window_days)).replace(
-        tzinfo=None
-    )
+    cutoff = (datetime.now(UTC) - timedelta(days=settings.rematch_window_days)).replace(tzinfo=None)
     return session.scalars(
         select(Vulnerability)
         .outerjoin(Match, Match.vulnerability_id == Vulnerability.id)
@@ -313,7 +312,13 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
             "ghsa": GhsaConnector(client, token=settings.github_token),
             "cveorg": CveOrgConnector(client, token=settings.github_token),
             "epss": EpssConnector(client),
-            "ubuntu": UbuntuConnector(client, release=settings.ubuntu_release),
+            # OVAL feeds are fetched per Ubuntu release declared in the
+            # inventory; CTI_UBUNTU_RELEASE is only the fallback when no asset
+            # declares os: {family: ubuntu, ...}.
+            "ubuntu": UbuntuConnector(
+                client,
+                releases=sorted(inventory_ubuntu_releases(specs) or {settings.ubuntu_release}),
+            ),
         }
         # Restore the persisted HTTP validators (ETag / Last-Modified) so the
         # stable-URL connectors can send conditional requests (304 = skip),
@@ -450,9 +455,7 @@ def run_pipeline_once(settings: Settings | None = None, sources: list[str] | Non
         if seen:
             analyzer = Analyzer(session, settings)
             summary.update(
-                process_new_vulnerabilities(
-                    session, settings, list(seen.values()), specs, analyzer
-                )
+                process_new_vulnerabilities(session, settings, list(seen.values()), specs, analyzer)
             )
             session.commit()
     metrics.observe_histogram("cti_pipeline_duration_seconds", time.perf_counter() - run_started)

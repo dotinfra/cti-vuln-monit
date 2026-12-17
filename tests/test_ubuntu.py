@@ -1,20 +1,92 @@
-"""Ubuntu CVE tracker connector + normalize handler tests.
+"""Ubuntu OVAL connector + normalize handler tests.
 
-The mocks mirror the real ubuntu.com/security/cves.json schema (see
-https://github.com/canonical/ubuntu-com-security-api): top-level
-{"cves": [...], "offset", "limit", "total_results"}, each CVE with
-id/published/updated_at/description/priority/cvss3/impact/packages[].statuses[].
+The OVAL mocks mirror the Canonical CVE OVAL schema
+(security-metadata.canonical.com/oval/com.ubuntu.<release>.cve.oval.xml.bz2):
+definitions reference CVE ids, criteria point at rpminfo tests, each test at a
+package object (linux:name) and optionally a state whose linux:evr
+(operation="less than") is the fixed version. The tracker-shaped payloads used
+by the normalize tests mirror ubuntu.com/security/cves.json (kept for the
+focus mode fetch(cves=[...])).
 """
+
+import bz2
+import json
 
 import httpx
 import pytest
 import respx
 
 from cti.connectors.base import RawRecord
-from cti.connectors.ubuntu import MAX_PAGES_PER_CYCLE, PAGE_LIMIT, UBUNTU_CVES_URL, UbuntuConnector
+from cti.connectors.ubuntu import (
+    OVAL_URL_TEMPLATE,
+    UBUNTU_CVES_URL,
+    UbuntuConnector,
+    parse_oval_cves,
+)
 from cti.db import get_engine, init_db, make_session_factory
 from cti.db.models import Vulnerability
 from cti.pipeline.normalize import upsert_vulnerability
+
+
+def oval_url(release):
+    return OVAL_URL_TEMPLATE.format(release=release)
+
+
+def oval_doc(release, definitions):
+    """Build a minimal Canonical CVE OVAL document.
+
+    definitions: list of {"cve", "desc", "packages": [{"name", "fixed"|None}]}.
+    fixed=None -> no state (package vulnerable, no fix published).
+    """
+    defs, tests, objects, states = [], [], [], []
+    for i, d in enumerate(definitions, start=1):
+        criteria = []
+        for j, p in enumerate(d["packages"], start=1):
+            tst, obj, ste = f"tst:{i}:{j}", f"obj:{i}:{j}", f"ste:{i}:{j}"
+            state_xml = ""
+            if p.get("fixed"):
+                states.append(
+                    f'<linux:rpminfo_state id="oval:com.ubuntu.{release}:{ste}" version="1">'
+                    f'<linux:evr datatype="evr_string" operation="less than">{p["fixed"]}'
+                    f"</linux:evr></linux:rpminfo_state>"
+                )
+                state_xml = f'<linux:state state_ref="oval:com.ubuntu.{release}:{ste}"/>'
+            objects.append(
+                f'<linux:rpminfo_object id="oval:com.ubuntu.{release}:{obj}" version="1">'
+                f"<linux:name>{p['name']}</linux:name></linux:rpminfo_object>"
+            )
+            tests.append(
+                f'<linux:rpminfo_test id="oval:com.ubuntu.{release}:{tst}" version="1" '
+                f'check="at least one">'
+                f'<linux:object object_ref="oval:com.ubuntu.{release}:{obj}"/>{state_xml}'
+                f"</linux:rpminfo_test>"
+            )
+            criteria.append(
+                f'<criterion test_ref="oval:com.ubuntu.{release}:{tst}" comment="{p["name"]}"/>'
+            )
+        defs.append(
+            f'<definition class="vulnerability" id="oval:com.ubuntu.{release}:def:{i}" version="1">'
+            f"<metadata><title>{d['cve']}</title><description>{d['desc']}</description>"
+            f'<reference ref_id="{d["cve"]}" source="CVE"/></metadata>'
+            f'<criteria operator="OR">{"".join(criteria)}</criteria></definition>'
+        )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5" '
+        'xmlns:linux="http://oval.mitre.org/XMLSchema/oval-definitions-5#linux">'
+        f"<definitions>{''.join(defs)}</definitions>"
+        f"<tests>{''.join(tests)}</tests>"
+        f"<objects>{''.join(objects)}</objects>"
+        f"<states>{''.join(states)}</states>"
+        "</oval_definitions>"
+    ).encode()
+
+
+def oval_bz2(release, definitions):
+    return bz2.compress(oval_doc(release, definitions))
+
+
+LAST_MOD = "Wed, 10 Dec 2026 08:00:00 GMT"
 
 
 @pytest.fixture()
@@ -33,7 +105,7 @@ def cve_record(
     cvss3=7.8,
     packages=None,
 ):
-    """A tracker record in the real upstream shape."""
+    """A tracker record in the real upstream shape (focus mode payload)."""
     return {
         "id": cve_id,
         "published": "2026-12-07T00:00:00",
@@ -81,95 +153,130 @@ def cve_record(
     }
 
 
-def page(cves, offset=0, limit=PAGE_LIMIT):
-    return {"cves": cves, "offset": offset, "limit": limit, "total_results": 51499}
+def test_parse_oval_keeps_only_vulnerable_not_fixed():
+    doc = oval_bz2(
+        "resolute",
+        [
+            # fixed for every package -> not emitted
+            {
+                "cve": "CVE-2026-000001",
+                "desc": "fixed everywhere",
+                "packages": [{"name": "dbus", "fixed": "1.16.2-2ubuntu1"}],
+            },
+            # no fix published -> emitted as needed
+            {
+                "cve": "CVE-2026-000002",
+                "desc": "open",
+                "packages": [{"name": "openssl", "fixed": None}],
+            },
+            # fixed for one package, open for another -> emitted, both kept
+            {
+                "cve": "CVE-2026-000003",
+                "desc": "partial",
+                "packages": [
+                    {"name": "dbus", "fixed": "1.16.2-2ubuntu1"},
+                    {"name": "openssl", "fixed": None},
+                ],
+            },
+        ],
+    )
+    payloads = parse_oval_cves(doc, "resolute")
+    assert [p["id"] for p in payloads] == ["CVE-2026-000002", "CVE-2026-000003"]
+    open_pkg = payloads[0]["packages"][0]
+    assert open_pkg["name"] == "openssl"
+    assert open_pkg["statuses"][0]["status"] == "needed"
+    assert open_pkg["statuses"][0]["release_codename"] == "resolute"
+    partial = {p["name"]: p["statuses"][0] for p in payloads[1]["packages"]}
+    assert partial["dbus"]["status"] == "released"
+    assert partial["dbus"]["description"] == "1.16.2-2ubuntu1"
+    assert partial["openssl"]["status"] == "needed"
+    assert payloads[0]["_release"] == "resolute"
 
 
 @respx.mock
-def test_fetch_returns_records_and_sets_cursor_to_oldest_updated():
-    records_in = [
-        cve_record("CVE-2026-200001", updated="2026-12-10T08:00:00+00:00"),
-        cve_record("CVE-2026-200002", updated="2026-12-09T08:00:00+00:00"),
-    ]
-    respx.get(UBUNTU_CVES_URL).mock(return_value=httpx.Response(200, json=page(records_in)))
-    connector = UbuntuConnector(httpx.Client(), release="resolute")
+def test_fetch_oval_emits_records_and_persists_validators_as_cursor():
+    route = respx.get(oval_url("resolute")).mock(
+        return_value=httpx.Response(
+            200,
+            content=oval_bz2(
+                "resolute",
+                [
+                    {
+                        "cve": "CVE-2026-200001",
+                        "desc": "open",
+                        "packages": [{"name": "openssl", "fixed": None}],
+                    }
+                ],
+            ),
+            headers={"Last-Modified": LAST_MOD, "ETag": '"abc"'},
+        )
+    )
+    connector = UbuntuConnector(httpx.Client(), releases=["resolute"])
     records = connector.fetch()
-    assert [r.external_id for r in records] == ["CVE-2026-200001", "CVE-2026-200002"]
+    assert [r.external_id for r in records] == ["CVE-2026-200001"]
     assert all(r.source == "ubuntu" for r in records)
-    assert connector.cursor == "2026-12-09T08:00:00+00:00"
+    assert json.loads(connector.cursor) == {"resolute": LAST_MOD}
+    assert connector.http_state["oval"]["resolute"] == {"etag": '"abc"', "last_modified": LAST_MOD}
+    assert route.call_count == 1
 
 
 @respx.mock
-def test_fetch_stops_at_first_not_updated_cve_and_rechecks_cursor_ties():
-    """Differential paging: the feed is sorted by updated desc, so the fetch
-    stops at the first CVE already fetched and not updated since the cursor
-    (strictly older than it) — no further page is requested. Records tied
-    exactly on the cursor timestamp are still returned (idempotent upsert),
-    so a tie split across a page boundary can never be skipped (no holes)."""
-    new = cve_record("CVE-2026-200002", updated="2026-12-10T08:00:00+00:00")
-    tie = cve_record("CVE-2026-200001", updated="2026-12-09T08:00:00+00:00")  # == cursor
-    older = cve_record("CVE-2026-200000", updated="2026-12-08T08:00:00+00:00")  # < cursor
-    route = respx.get(UBUNTU_CVES_URL).mock(
-        return_value=httpx.Response(200, json=page([new, tie, older], offset=0))
-    )
-    connector = UbuntuConnector(httpx.Client(), release="resolute")
-    connector.cursor = "2026-12-09T08:00:00+00:00"
-    records = connector.fetch()
-    assert route.call_count == 1  # stopped at `older`, page 2 never requested
-    assert [r.external_id for r in records] == ["CVE-2026-200002", "CVE-2026-200001"]
-    assert connector.cursor == "2026-12-09T08:00:00+00:00"  # tie keeps the cursor
-    assert connector.truncated is False
+def test_fetch_sends_conditional_headers_and_returns_none_on_304():
+    route = respx.get(oval_url("resolute")).mock(return_value=httpx.Response(304))
+    connector = UbuntuConnector(httpx.Client(), releases=["resolute"])
+    connector.cursor = json.dumps({"resolute": LAST_MOD})
+    connector.http_state["oval"] = {"resolute": {"etag": None, "last_modified": LAST_MOD}}
+    assert connector.fetch() is None
+    assert route.call_count == 1
+    sent = route.calls[0].request.headers
+    assert sent.get("if-modified-since") == LAST_MOD
 
 
 @respx.mock
-def test_fetch_page_failure_keeps_records_so_far_and_marks_truncated(monkeypatch):
-    """A page failing after earlier pages succeeded must not discard the
-    records already retrieved: they are returned with truncated=True and the
-    cursor only advances over them, so the next run resumes below (no
-    holes)."""
+def test_fetch_multi_release_partial_failure_keeps_records_and_marks_truncated(monkeypatch):
+    """jammy succeeds, resolute fails twice: the jammy records are kept with
+    truncated=True and the cursor only advances over jammy."""
     monkeypatch.setattr("cti.connectors.ubuntu.time.sleep", lambda *_: None)
-    full = [
-        cve_record(f"CVE-2026-8{i:04d}", updated=f"2026-12-10T{10 + i:02d}:00:00+00:00")
-        for i in range(PAGE_LIMIT)
-    ]
-    respx.get(UBUNTU_CVES_URL).mock(
-        side_effect=[
-            httpx.Response(200, json=page(full, offset=0)),
-            httpx.Response(504),
-            httpx.Response(504),  # the single retry also fails
-        ]
+    respx.get(oval_url("jammy")).mock(
+        return_value=httpx.Response(
+            200,
+            content=oval_bz2(
+                "jammy",
+                [
+                    {
+                        "cve": "CVE-2026-300001",
+                        "desc": "open",
+                        "packages": [{"name": "curl", "fixed": None}],
+                    }
+                ],
+            ),
+            headers={"Last-Modified": LAST_MOD},
+        )
     )
-    connector = UbuntuConnector(httpx.Client(), release="resolute")
+    respx.get(oval_url("resolute")).mock(side_effect=[httpx.Response(504), httpx.Response(504)])
+    connector = UbuntuConnector(httpx.Client(), releases=["jammy", "resolute"])
     records = connector.fetch()
-    assert len(records) == PAGE_LIMIT
+    assert [r.external_id for r in records] == ["CVE-2026-300001"]
     assert connector.truncated is True
-    # oldest updated_at of the records actually retrieved
-    assert connector.cursor == "2026-12-10T10:00:00+00:00"
+    assert json.loads(connector.cursor) == {"jammy": LAST_MOD}
 
 
 @respx.mock
-def test_fetch_first_page_failure_raises_and_keeps_cursor(monkeypatch):
-    """Nothing retrieved at all: fetch() still raises so the caller skips the
-    cycle with the cursor untouched."""
+def test_fetch_first_release_failure_raises_and_keeps_cursor(monkeypatch):
     monkeypatch.setattr("cti.connectors.ubuntu.time.sleep", lambda *_: None)
-    respx.get(UBUNTU_CVES_URL).mock(
-        side_effect=[httpx.Response(504), httpx.Response(504)]
-    )
-    connector = UbuntuConnector(httpx.Client(), release="resolute")
-    connector.cursor = "2026-12-09T08:00:00+00:00"
+    respx.get(oval_url("resolute")).mock(side_effect=[httpx.Response(504), httpx.Response(504)])
+    connector = UbuntuConnector(httpx.Client(), releases=["resolute"])
+    connector.cursor = json.dumps({"resolute": LAST_MOD})
     with pytest.raises(httpx.HTTPStatusError):
         connector.fetch()
-    assert connector.cursor == "2026-12-09T08:00:00+00:00"
+    assert json.loads(connector.cursor) == {"resolute": LAST_MOD}
 
 
 @respx.mock
-def test_pipeline_processes_partial_ubuntu_fetch_and_persists_cursor(tmp_path, monkeypatch):
-    """End to end: ubuntu page 2 answers 504 -> the 20 records of page 1 are
-    still ingested, the partial counter is incremented, and the persisted
-    cursor is the oldest updated_at of page 1 only, so the next run resumes
-    below it without skipping anything."""
-    import json
-
+def test_pipeline_processes_oval_fetch_and_persists_cursor(tmp_path, monkeypatch):
+    """End to end: the OVAL feed for the inventory release (resolute) yields
+    one open CVE and one fixed CVE -> only the open one is ingested, and the
+    persisted cursor is the OVAL Last-Modified."""
     from sqlalchemy import func, select
 
     from cti.config import Settings
@@ -182,59 +289,42 @@ def test_pipeline_processes_partial_ubuntu_fetch_and_persists_cursor(tmp_path, m
     monkeypatch.setattr("cti.connectors.ubuntu.time.sleep", lambda *_: None)
     monkeypatch.setattr(dispatcher.sms_channel, "send_sms", lambda s, body: "sms-1")
     monkeypatch.setattr(dispatcher.email_channel, "send_email", lambda s, subj, body: "email-1")
-    page1 = [
-        cve_record(f"CVE-2026-9{i:04d}", updated=f"2026-12-10T{10 + i:02d}:00:00+00:00")
-        for i in range(PAGE_LIMIT)
-    ]
-    respx.get(UBUNTU_CVES_URL).mock(
-        side_effect=[
-            httpx.Response(200, json=page(page1, offset=0)),
-            httpx.Response(504),
-            httpx.Response(504),
-        ]
+    respx.get(oval_url("resolute")).mock(
+        return_value=httpx.Response(
+            200,
+            content=oval_bz2(
+                "resolute",
+                [
+                    {
+                        "cve": "CVE-2026-400001",
+                        "desc": "open",
+                        "packages": [{"name": "openssl", "fixed": None}],
+                    },
+                    {
+                        "cve": "CVE-2026-400002",
+                        "desc": "fixed",
+                        "packages": [{"name": "dbus", "fixed": "1.16.2-2ubuntu1"}],
+                    },
+                ],
+            ),
+            headers={"Last-Modified": LAST_MOD},
+        )
     )
     settings = Settings(sqlite_path=str(tmp_path / "pipe.db"))
     try:
         summary = run_pipeline_once(settings, sources=["ubuntu"])
-        assert summary["ubuntu"] == PAGE_LIMIT
+        assert summary["ubuntu"] == 1
         factory = make_session_factory(get_engine(settings.sqlite_path))
-        with factory() as session:
-            state = session.get(ConnectorState, cursor_state_key("ubuntu"))
+        with factory() as db_session:
+            state = db_session.get(ConnectorState, cursor_state_key("ubuntu"))
             assert state is not None
-            assert json.loads(state.value)["cursor"] == "2026-12-10T10:00:00+00:00"
-            count = session.scalar(select(func.count()).select_from(Vulnerability))
-            assert count == PAGE_LIMIT
+            assert json.loads(state.value)["cursor"] == json.dumps({"resolute": LAST_MOD})
+            count = db_session.scalar(select(func.count()).select_from(Vulnerability))
+            assert count == 1
         text = get_metrics().render_prometheus()
-        assert 'cti_ingestion_partial_total{source="ubuntu"} 1' in text
+        assert 'cti_ingestion_records_total{source="ubuntu"} 1' in text
     finally:
         reset_metrics()
-
-
-@respx.mock
-def test_fetch_caps_pages_per_cycle():
-    full = [
-        cve_record(f"CVE-2026-3{i:05d}", updated=f"2026-12-10T{10 + i:02d}:00:00+00:00")
-        for i in range(PAGE_LIMIT)
-    ]
-    route = respx.get(UBUNTU_CVES_URL).mock(return_value=httpx.Response(200, json=page(full)))
-    connector = UbuntuConnector(httpx.Client(), release="resolute")
-    connector.fetch()
-    assert route.call_count == MAX_PAGES_PER_CYCLE
-
-
-@respx.mock
-def test_fetch_never_sends_limit_above_api_max():
-    # ubuntu.com/security/cves.json answers 422 when limit > 20.
-    route = respx.get(UBUNTU_CVES_URL).mock(
-        return_value=httpx.Response(200, json=page([]))
-    )
-    connector = UbuntuConnector(httpx.Client(), release="resolute")
-    connector.fetch()
-    assert route.called
-    for call in route.calls:
-        limit = call.request.url.params.get("limit")
-        assert limit is not None and 1 <= int(limit) <= 20
-    assert PAGE_LIMIT <= 20
 
 
 @respx.mock
@@ -244,7 +334,7 @@ def test_fetch_focus_mode_calls_per_cve_endpoint():
         return_value=httpx.Response(200, json=rec)
     )
     respx.get(f"{UBUNTU_CVES_URL}/CVE-9999-9999.json").mock(return_value=httpx.Response(404))
-    connector = UbuntuConnector(httpx.Client(), release="resolute")
+    connector = UbuntuConnector(httpx.Client(), releases=["resolute"])
     records = connector.fetch(cves=["cve-2026-142817", "CVE-9999-9999"])
     assert [r.external_id for r in records] == ["CVE-2026-142817"]
 
@@ -266,6 +356,34 @@ def test_ubuntu_handler_released_kernel_sets_version_end_excluding(session):
     ubuntu_tag = (vuln.tags or {}).get("ubuntu", {})
     assert ubuntu_tag["release"] == "resolute"
     assert ubuntu_tag["packages"][0]["statuses"][0]["status"] == "released"
+
+
+def test_ubuntu_handler_uses_payload_release_over_settings(session):
+    """An OVAL-synthesized record carries its own release in payload["_release"]."""
+    payload = cve_record(
+        "CVE-2026-500001",
+        packages=[
+            {
+                "name": "openssl",
+                "statuses": [
+                    {
+                        "release_codename": "noble",
+                        "status": "needed",
+                        "description": "",
+                        "component": None,
+                        "pocket": None,
+                    }
+                ],
+            }
+        ],
+    )
+    payload["_release"] = "noble"
+    record = RawRecord(source="ubuntu", external_id="CVE-2026-500001", payload=payload)
+    (vuln,) = upsert_vulnerability(session, record)
+    ubuntu_tag = (vuln.tags or {}).get("ubuntu", {})
+    assert ubuntu_tag["release"] == "noble"
+    affected = (vuln.tags or {}).get("affected", [])
+    assert [e for e in affected if e.get("product") == "openssl"][0]["all_versions"] is True
 
 
 def test_ubuntu_handler_needed_package_is_all_versions(session):

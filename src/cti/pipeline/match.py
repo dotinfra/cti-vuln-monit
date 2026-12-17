@@ -36,6 +36,9 @@ class AssetSpec:
     criticality: str = "medium"
     owner: str = ""
     identifiers: dict = field(default_factory=dict)
+    # Operating system of the asset, e.g. {"family": "ubuntu", "release": "noble"}.
+    # Drives the Ubuntu OVAL releases to fetch (see connectors/ubuntu.py).
+    os: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -60,15 +63,29 @@ def load_inventory(path: str | Path = "inventory.yaml") -> list[AssetSpec]:
                 criticality=entry.get("criticality", "medium"),
                 owner=entry.get("owner", ""),
                 identifiers=identifiers,
+                os=entry.get("os", {}) or {},
             )
         )
     return specs
 
 
+def inventory_ubuntu_releases(specs: list[AssetSpec]) -> set[str]:
+    """Ubuntu release codenames declared by the inventory assets
+    (os: {family: ubuntu, release: <codename>}). Empty when no asset
+    declares an Ubuntu OS: the caller falls back to CTI_UBUNTU_RELEASE."""
+    return {
+        str(spec.os["release"]).lower()
+        for spec in specs
+        if isinstance(spec.os, dict)
+        and spec.os.get("family") == "ubuntu"
+        and spec.os.get("release")
+    }
+
+
 def version_in_range(version: str, range_str: str) -> bool:
     try:
         return SpecifierSet(range_str).contains(Version(version), prereleases=True)
-    except (InvalidVersion, ValueError):
+    except InvalidVersion, ValueError:
         return False
 
 
@@ -172,7 +189,7 @@ def ranges_overlap(range_str: str, bounds: dict) -> bool:
     try:
         spec_interval = _specifier_interval(range_str)
         cpe_interval = _bounds_interval(bounds)
-    except (InvalidVersion, ValueError):
+    except InvalidVersion, ValueError:
         return True
     if spec_interval is None:
         return True
@@ -342,9 +359,7 @@ def persist_match(session: Session, vuln: Vulnerability, result: MatchResult) ->
         session.add(asset)
         session.flush()
     existing = session.scalar(
-        select(Match).where(
-            Match.vulnerability_id == vuln.id, Match.asset_id == asset.id
-        )
+        select(Match).where(Match.vulnerability_id == vuln.id, Match.asset_id == asset.id)
     )
     if existing:
         # confidence can move both ways on re-match (e.g. a keyword-only match

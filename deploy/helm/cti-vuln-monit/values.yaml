@@ -87,6 +87,9 @@ tierA:
     assets:
       - name: web-01
         kind: runtime
+        # os.family/os.release drive the Ubuntu OVAL releases fetched by the
+        # ubuntu connector (fallback: CTI_UBUNTU_RELEASE when no asset declares it).
+        os: {family: ubuntu, release: resolute}
         identifiers:
           keywords: [php]
           # cpe is what makes a match "confirmed" (alerts only fire on
@@ -222,6 +225,8 @@ networkPolicy:
     - api.github.com
     - cveawg.mitre.org
     - ubuntu.com
+    # Canonical OVAL security metadata (ubuntu connector)
+    - security-metadata.canonical.com
     - api.mistral.ai
     - smsapi.free-mobile.fr
     - s3.fr-par.scw.cloud
