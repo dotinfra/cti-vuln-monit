@@ -51,6 +51,10 @@ spec:
               value: {{ .Chart.AppVersion | quote }}
             - name: CTI_CHART_VERSION
               value: {{ .Chart.Version | quote }}
+            - name: CTI_SNAPSHOT_ENABLED
+              value: {{ .Values.snapshot.enabled | quote }}
+            - name: CTI_SNAPSHOT_SCHEDULE
+              value: {{ .Values.snapshot.schedule | quote }}
             {{- range $key, $value := .Values.config }}
             - name: {{ $key }}
               value: {{ $value | quote }}

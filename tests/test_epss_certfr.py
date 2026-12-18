@@ -429,6 +429,7 @@ def test_scheduler_jobs_handle_missed_runs():
         "epss",
         "digest",
         "archive-consolidate",
+        "snapshot",
     }
     for job in jobs.values():
         assert job.max_instances == 1

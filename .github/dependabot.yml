@@ -39,7 +39,7 @@ updates:
   # Base Docker image: debian:trixie-slim (floating tag, refreshed digest)
   # and the "# syntax=docker/dockerfile:1" directive.
   # Outside Dependabot scope: PYTHON_VERSION=3.15.3 (ENV) and
-  # "pip install uv==0.11.13" in the Dockerfile.
+  # "pip install uv==0.14.0" in the Dockerfile.
   - package-ecosystem: "docker"
     directory: "/"
     target-branch: "main"
@@ -85,23 +85,3 @@ updates:
         patterns:
           - "*"
         applies-to: "version-updates"
-
-  # Helm chart: Dependabot tracks only tagged images in values,
-  # here curlImage (curlimages/curl) used by the snapshot CronJob.
-  # The application image has `tag: ""` (default = appVersion from Chart.yaml,
-  # updated by the release process): no tracking needed here.
-  - package-ecosystem: "docker"
-    directory: "/deploy/helm/cti-vuln-monit"
-    target-branch: "main"
-    reviewers:
-      - "nlacourte"
-    schedule:
-      interval: "weekly"
-      day: "tuesday"
-      time: "09:00"
-      timezone: "Europe/Paris"
-    open-pull-requests-limit: 2
-    rebase-strategy: "auto"
-    labels:
-      - "dependencies"
-      - "helm"

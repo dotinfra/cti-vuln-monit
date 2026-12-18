@@ -78,6 +78,8 @@ class Settings(BaseSettings):
     s3_access_key: str | None = None
     s3_secret_key: str | None = None
     archive_prefix: str = "archive"
+    snapshot_enabled: bool = True
+    snapshot_schedule: str = "30 3 * * *"
     snapshot_prefix: str = "snapshots"
     snapshot_retention: int = 30
 

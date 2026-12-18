@@ -114,7 +114,7 @@ WORKDIR /app
 # image ships exactly the locked dependency versions. Some locked packages
 # (e.g. zstandard) have no cp315 wheel on PyPI and are compiled here, in the
 # builder stage, where the toolchain exists.
-RUN pip install --no-cache-dir uv==0.11.13
+RUN pip install --no-cache-dir uv==0.14.0
 
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src

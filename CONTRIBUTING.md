@@ -8,7 +8,8 @@ Never push directly to `main` or `gh-pages`.
 
 ## Setup
 
-Use Python 3.15 and `uv`. Install all dependencies with:
+Use Python 3.15 or later. Use `uv` 0.14.0 or later.
+Install all dependencies with:
 
 ```bash
 uv sync --frozen --all-extras

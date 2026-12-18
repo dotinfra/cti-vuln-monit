@@ -475,7 +475,7 @@ def test_notifications(request: Request) -> HALResponse:
 
 @router.post("/v1/admin/snapshot", dependencies=[Depends(require_token)])
 def admin_snapshot(request: Request) -> HALResponse:
-    """Trigger a SQLite snapshot to Object Storage (used by the daily CronJob)."""
+    """Trigger an on-demand SQLite snapshot to Object Storage."""
     from ..storage.snapshots import snapshot_sqlite
 
     try:
