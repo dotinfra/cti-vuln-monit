@@ -1,52 +1,52 @@
-# Politique de sécurité
+# Security Policy
 
-## Versions soutenues
+## Supported Versions
 
-| Version | Support de sécurité |
+| Version | Security Support |
 | --- | --- |
-| Dernière version SemVer publiée dans [GitHub Releases](https://github.com/dotinfra/cti-vuln-monit/releases) | Oui |
-| Versions antérieures | Non |
-| Branche `main` | Correctifs destinés à la prochaine version |
+| Latest SemVer release on [GitHub Releases](https://github.com/dotinfra/cti-vuln-monit/releases) | Yes |
+| Earlier versions | No |
+| `main` branch | Fixes for the next release |
 
-Les correctifs sont publiés dans une nouvelle version SemVer. Déployez ensemble l’image GHCR et le chart Helm correspondant à cette version.
+We publish security fixes in a new SemVer release. Deploy the GHCR image and Helm chart for that release together.
 
-## Signaler une vulnérabilité
+## Report a Vulnerability
 
-Utilisez le [signalement privé GitHub](https://github.com/dotinfra/cti-vuln-monit/security/advisories/new). N’ouvrez pas d’issue publique pour une vulnérabilité non corrigée.
+Use [GitHub private vulnerability reporting](https://github.com/dotinfra/cti-vuln-monit/security/advisories/new). Do not open a public issue for a vulnerability with no fix.
 
-Incluez dans le rapport :
+Include this information in the report:
 
-- la version de l’application, du chart Helm et de l’image concernée ;
-- le mode de déploiement et la configuration non sensible utile ;
-- une description du problème et de son impact ;
-- les étapes minimales pour le reproduire ;
-- les journaux et preuves nécessaires, sans secrets ni données personnelles.
+- the affected application, Helm chart, and image versions;
+- the deployment method and useful non-sensitive configuration;
+- a description of the problem and its impact;
+- the minimum steps to reproduce the problem;
+- the required logs and evidence, without secrets or personal data.
 
-Testez uniquement votre propre instance ou un environnement local. N’accédez pas aux données d’autres utilisateurs et ne dégradez pas un service.
+Test only your own instance or a local environment. Do not access other users' data. Do not degrade a service.
 
-## Périmètre
+## Scope
 
-Les signalements peuvent concerner :
+Reports can cover:
 
-- l’application Python et ses API REST, GraphQL et MCP ;
-- l’authentification par jeton et la validation HMAC des webhooks ;
-- les connecteurs, l’ingestion SBOM et les appels sortants ;
-- l’exposition de secrets, les injections et les attaques SSRF ;
-- le Dockerfile, le chart Helm et les workflows GitHub Actions ;
-- la chaîne de construction et de publication des releases.
+- the Python application and its REST, GraphQL, and MCP APIs;
+- token authentication and HMAC validation for webhooks;
+- connectors, SBOM ingestion, and outbound calls;
+- secret exposure, injection attacks, and SSRF attacks;
+- the Dockerfile, Helm chart, and GitHub Actions workflows;
+- the build and release supply chain.
 
-Les CVE collectées depuis NVD, CISA KEV, OSV.dev, CERT-FR ou les autres sources concernent les produits surveillés. Elles ne sont pas des vulnérabilités de `cti-vuln-monit`. Un faux positif ou une erreur de priorité sans impact de sécurité ne constitue pas non plus un rapport de vulnérabilité.
+CVE records come from NVD, CISA KEV, OSV.dev, CERT-FR, and other sources. These records apply to the monitored products. They are not vulnerabilities in `cti-vuln-monit`. A false positive or priority error without security impact is not a vulnerability report.
 
-Pour une dépendance tierce, démontrez son impact dans ce projet. Sinon, signalez le problème au projet amont. Dependabot suit déjà les dépendances Python, Docker, GitHub Actions et Helm.
+For a third-party dependency, show its impact on this project. Otherwise, report the problem to the upstream project. Dependabot already tracks Python, Docker, GitHub Actions, and Helm dependencies.
 
-## Traitement et divulgation
+## Response and Disclosure
 
-Les objectifs de traitement sont :
+We aim to:
 
-- accuser réception sous 7 jours ouvrés ;
-- donner un premier retour sous 30 jours ouvrés ;
-- évaluer la reproductibilité, l’impact et les versions affectées ;
-- communiquer le correctif prévu ou la raison d’une clôture ;
-- publier un avis de sécurité GitHub après le correctif.
+- acknowledge receipt within 7 business days;
+- give an initial response within 30 business days;
+- assess reproducibility, impact, and affected versions;
+- share the planned fix or the reason for closure;
+- publish a GitHub security advisory after the fix.
 
-Ces objectifs ne constituent pas un SLA contractuel. Merci de garder le rapport confidentiel jusqu’à la publication du correctif. Le rapporteur est crédité dans l’avis, sauf s’il souhaite rester anonyme.
+These targets are not a contractual SLA. Do not disclose the report until we publish the fix. We will credit you in the advisory unless you request anonymity.
