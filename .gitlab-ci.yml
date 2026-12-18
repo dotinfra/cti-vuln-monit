@@ -7,7 +7,7 @@ variables:
 
 pages:
   stage: deploy
-  image: python:3.13-slim
+  image: python:3.15-slim-trixie
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   script:
