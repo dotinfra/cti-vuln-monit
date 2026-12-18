@@ -118,6 +118,24 @@ On every push/PR touching `docs/` or `mkdocs.yml`, [.github/workflows/docs.yaml]
 rebuilds the MkDocs site and publishes it to the root of the `gh-pages` branch — the GitHub
 Pages home page, alongside the Helm chart repository files (`index.yaml`, `*.tgz`).
 
+### GitLab mirror
+
+The release workflow then pushes `main` and the SemVer tag to the
+[GitLab mirror](https://gitlab.com/dotinfra/cti-vuln-monit). The push runs after the
+GitHub release and Helm chart publication succeed. It uses fast-forward updates only.
+
+Before the next release, add a GitLab personal access token with the `write_repository`
+scope as the GitHub Actions secret `GITLAB_TOKEN`. The default target is
+`dotinfra/cti-vuln-monit` on GitLab.com. Set the GitHub Actions variable
+`GITLAB_REPOSITORY_URL` to use another project.
+
+[.gitlab-ci.yml](.gitlab-ci.yml) builds the MkDocs site on `main` and publishes it with
+GitLab Pages. A SemVer tag pipeline creates the matching GitLab release with a link to
+the GitHub release.
+
+Container images, SBOM files, and Helm charts remain on GHCR or GitHub. The GitLab
+release has no asset files. The Pages job stores only the generated HTML site.
+
 - Product requirements: [docs/prd.md](docs/prd.md)
 - Architecture: [docs/architecture.md](docs/architecture.md)
 - Usage guide (deploy, REST/MCP, inventory, webhooks, operations): [docs/usage.md](docs/usage.md)

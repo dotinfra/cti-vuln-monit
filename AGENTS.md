@@ -23,7 +23,7 @@ A new source name must be wired in all of these places (enforced by `tests/test_
 
 ## Secrets
 
-Secrets come only from `CTI_*` environment variables / Kubernetes secrets — never hardcoded, logged, or committed.
+Application secrets come only from `CTI_*` environment variables / Kubernetes secrets. CI tokens stay in the CI provider secret store, such as the GitHub Actions `GITLAB_TOKEN` secret. Never hardcode, log, or commit a secret.
 
 ## Skills
 
