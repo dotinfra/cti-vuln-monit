@@ -220,7 +220,7 @@ Changelog: 0.2 — adds Mistral AI analysis service (FR-11), data tier policy (F
 <li>NFR-4 Observability: structured JSON logs, Prometheus-format metrics, per-job and per-source freshness metrics, AI token usage metrics.</li>
 <li>NFR-5 Latency: webhook acknowledgment within 5 seconds (p95), measured at request receipt. No other latency service level; API responses are best effort.</li>
 <li>NFR-6 Data retention: 24 months for normalized data; raw archives tiered to Glacier after 90 days.</li>
-<li>NFR-7 Hosting (Scaleway Kapsule, PAR-2, existing cluster): a single always-on Deployment pod (one replica — the RWO volume and the single-writer SQLite design preclude horizontal scaling, which is not needed at this scale) hosting API, scheduler, and webhook receiver; operational state in SQLite (WAL mode) on a Persistent Volume; a daily snapshot CronJob uploads the database snapshot and raw archives to Object Storage; ingestion may also run as a Kubernetes CronJob using the run entry point (<code>python -m cti run</code> is one pass), provided a single-writer discipline is maintained; the webhook endpoint is exposed through the cluster's existing ingress; a documented full-rebuild procedure (cti rebuild) re-polls all sources from scratch.</li>
+<li>NFR-7 Hosting (Scaleway Kapsule, PAR-2, existing cluster): a single always-on Deployment pod (one replica — the RWO volume and the single-writer SQLite design preclude horizontal scaling, which is not needed at this scale) hosting API, scheduler, and webhook receiver; operational state in SQLite (WAL mode) on a Persistent Volume; the application scheduler runs a daily job that uploads the database snapshot to Object Storage; ingestion may also run as a Kubernetes CronJob using the run entry point (<code>python -m cti run</code> is one pass), provided a single-writer discipline is maintained; the webhook endpoint is exposed through the cluster's existing ingress; a documented full-rebuild procedure (cti rebuild) re-polls all sources from scratch.</li>
 <li>NFR-8 Cost (storage-only marginal): compute reuses the existing Kapsule cluster — no additional compute unit is provisioned; marginal cost is limited to the Persistent Volume block storage and Object Storage, with a target under 5 EUR per month, pre-tax.</li>
 </ul>
 <h2 id="8-mvp-and-milestones">8. MVP and milestones</h2>
@@ -234,7 +234,7 @@ Changelog: 0.2 — adds Mistral AI analysis service (FR-11), data tier policy (F
 <tbody>
 <tr>
 <td>M0 Bootstrap</td>
-<td>Repo layout, CI, Kubernetes manifests (Deployment, PVC, Secret, snapshot CronJob, ingress), config, migrations</td>
+<td>Repo layout, CI, Kubernetes manifests (Deployment, PVC, Secret, ingress), application scheduler, config, migrations</td>
 </tr>
 <tr>
 <td>M1 Ingest</td>
