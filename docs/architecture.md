@@ -6,6 +6,10 @@ on a running instance. The version is configured in exactly two files:
 
 ## Changelog
 
+### 2.5.0
+
+The daily SQLite snapshot now runs in the application scheduler instead of a Helm CronJob. `CTI_SNAPSHOT_ENABLED` and `CTI_SNAPSHOT_SCHEDULE` control the job. The default schedule is `30 3 * * *` UTC. The application scheduler must be enabled. The `snapshot.curlImage` and `snapshot.apiTokenSecretName` Helm values are removed. `POST /v1/admin/snapshot` remains available for on-demand snapshots. The release workflow now syncs `main` and SemVer tags to GitLab after the GitHub release. GitLab CI publishes the MkDocs site to GitLab Pages and creates GitLab releases. Release artifacts stay on GitHub and GHCR. Tooling updates include Python 3.15 in the docs workflows, `uv` 0.14.0, dependency updates, and Markdown lint.
+
 ### 2.4.0
 
 Default Mistral model changed to mistral-5-nano (1M context, was mistral-small-latest with 256k), with reasoning effort set to high (the API default). Mistral 5 Nano is an open-weight 95B (6.7B active) MoE model built for high-volume, latency- and cost-sensitive workloads. The max level remains available as an override for workloads that need more reasoning. Updated config defaults, Helm values, tests, and documentation.
