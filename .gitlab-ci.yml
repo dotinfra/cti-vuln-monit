@@ -1,0 +1,34 @@
+stages:
+  - deploy
+  - release
+
+variables:
+  GITHUB_RELEASE_BASE_URL: https://github.com/dotinfra/cti-vuln-monit/releases/tag
+
+pages:
+  stage: deploy
+  image: python:3.13-slim
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - pip install --no-cache-dir 'mkdocs==1.6.1'
+    - mkdocs build --site-dir public
+  pages: true
+  artifacts:
+    paths:
+      - public
+
+gitlab_release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/'
+  script:
+    - |
+      printf 'GitHub release: %s/%s\n' "${GITHUB_RELEASE_BASE_URL}" "${CI_COMMIT_TAG}" > release-notes.md
+      printf '\nArtifacts remain on GitHub.\n\n%s\n' "${CI_COMMIT_TAG_MESSAGE}" >> release-notes.md
+  release:
+    name: 'Release $CI_COMMIT_TAG'
+    tag_name: '$CI_COMMIT_TAG'
+    description: release-notes.md
+    ref: '$CI_COMMIT_SHA'

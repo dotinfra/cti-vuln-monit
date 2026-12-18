@@ -231,3 +231,33 @@ jobs:
               git push origin HEAD:refs/heads/gh-pages
             }
           fi
+
+  gitlab-sync:
+    name: Sync main and the release tag to GitLab
+    needs: release
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Push main and the release tag to GitLab
+        env:
+          GITLAB_REPOSITORY_URL: ${{ vars.GITLAB_REPOSITORY_URL || 'https://gitlab.com/dotinfra/cti-vuln-monit.git' }}
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GITLAB_REPOSITORY_URL}" ]]; then
+            echo "::error::Set the GITLAB_REPOSITORY_URL Actions variable."
+            exit 1
+          fi
+          if [[ -z "${GITLAB_TOKEN}" ]]; then
+            echo "::error::Add the GITLAB_TOKEN Actions secret with a GitLab write_repository token."
+            exit 1
+          fi
+          git config credential.helper '!f() { printf "%s\n" "username=gitlab" "password=${GITLAB_TOKEN}"; }; f'
+          git push --atomic "${GITLAB_REPOSITORY_URL}" \
+            "origin/main:refs/heads/main" \
+            "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
