@@ -230,10 +230,12 @@ Python application, self-hosted on the operator's existing Scaleway Kapsule clus
 flowchart LR
   subgraph POD[Kapsule pod - PAR-2, one replica]
     S[Scheduler] -.polls.-> C[Source connectors]
+    S -.daily snapshot.-> SNAP[Snapshot function]
+    SNAP -.uploads.-> OBJ[(Object Storage fr-par)]
     C --> N[Normalizer]
     W[Webhook receiver - ack 5s] --> N
     N --> DB[(SQLite WAL on PVC)]
-    N -.raw + snapshots.-> OBJ[(Object Storage fr-par)]
+    N -.raw.-> OBJ
     I[(inventory.yaml in git)] --> M[Matching engine]
     DB --> M
     M --> P[Priority rules]
@@ -244,7 +246,6 @@ flowchart LR
     D --> MAIL[Scaleway TEM SMTP relay - P1 P2]
     A[API: REST + MCP] --> DB
   end
-  SNAP[Snapshot CronJob - daily] -.uploads.-> OBJ
   NVD[NVD API] --> C
   KEV[CISA KEV] --> C
   EPSS[EPSS API] --> C
@@ -270,7 +271,7 @@ flowchart LR
 | Notification dispatcher | smtplib (Scaleway Transactional Email relay), Free Mobile SMS API client (generic gateway fallback) | Routing P0/P1/P2 to SMS/email; dedup and escalation rules; retry with backoff |
 | Observability | stdlib metrics registry (src/cti/metrics.py) | Business metrics on GET /metrics (Prometheus text) and pushed to Scaleway Cockpit via remote write (section 12.2) |
 | cti-api | FastAPI | REST endpoints, MCP server (streamable HTTP), webhook receiver with fast-ack path |
-| Snapshot CronJob | Kubernetes CronJob (curl), daily | Calls POST /v1/admin/snapshot on the API pod; the WAL-consistent SQLite backup is uploaded to Object Storage with retention; avoids a second RWO mount |
+| Snapshot job | APScheduler, snapshot_sqlite | Runs daily in the application pod; uploads the WAL-consistent SQLite backup to Object Storage with retention |
 | Config | pydantic-settings, Kubernetes Secrets | Environment-based configuration; no secrets in code |
 
 ## 4. Data tiers (normative)
@@ -427,6 +428,9 @@ Scheduler jobs and cadences (APScheduler, `build_scheduler` in `src/cti/schedule
 | `epss` | FIRST EPSS | cron 04:15 | — |
 | `digest` | daily notification digest | cron 08:00 | — |
 | `archive-consolidate` | Tier C cold bundles | cron 02:30 | — |
+| `snapshot` | SQLite backup to Object Storage | cron 03:30 UTC | `snapshot_enabled`, `snapshot_schedule` |
+
+The snapshot job uses `CTI_SNAPSHOT_ENABLED` and `CTI_SNAPSHOT_SCHEDULE`. It runs only when the application scheduler is enabled.
 
 All jobs run with `max_instances=1` and `coalesce=True`: a missed run (pod restart) executes once on wake-up and the backlog is merged, never piled up.
 
@@ -460,7 +464,7 @@ stays Prometheus text (observability, outside HAL).
 - GET /metrics — bearer token required since 0.22.1 (the metrics reveal internal posture: alert counts, versions, API routes); the Cockpit push is outbound and does not use it
 - POST /v1/inventory/reload — reload inventory.yaml without restart and re-correlate the scoped CVEs (existing matches, last `CTI_REMATCH_WINDOW_DAYS` = 30 days, KEV/CERT-FR flagged; `0` = full), returning counts; scoped to stay inside the API gateway timeout on large DBs
 - POST /v1/sbom — ingest a SBOM document (CycloneDX JSON >= 1.5 or SPDX JSON >= 2.3, issue #27): direct JSON upload or `{"url": "..."}` fetch; components are deduplicated into the inventory as `sbom:<name>` assets and correlated through the standard matching pipeline; unknown formats rejected with HTTP 422
-- POST /v1/admin/snapshot — trigger an immediate SQLite snapshot to Object Storage (used by the daily CronJob)
+- POST /v1/admin/snapshot — trigger an on-demand SQLite snapshot to Object Storage
 - POST /v1/admin/test-notifications — operator smoke test: send one test SMS and one test email through the configured channels, returns per-channel results (`sent`/`skipped`/`failed` + error); a failing channel does not fail the request
 
 MCP (read-only tools, same token auth):
@@ -524,8 +528,8 @@ helm upgrade --install cti deploy/helm/cti-vuln-monit --namespace cti --create-n
 # Deployment: 1 replica (Recreate strategy), Uvicorn serving API + in-process APScheduler
 # PVC: SQLite database, ReadWriteOnce, 10 GB (values: persistence)
 # Secret: API token, webhook HMAC secret, Scaleway TEM SMTP credentials (Project ID + secret key), Free Mobile API key, MISTRAL_API_KEY, S3 credentials
-# CronJob: daily (default 03:30 UTC), curl POST /v1/admin/snapshot with the API token;
-#          the backup runs inside the API pod, so the RWO PVC is never mounted twice
+# Scheduler: daily snapshot (default 03:30 UTC) in the application pod;
+#            no second pod, curl image, or API token is needed for the job
 # Ingress: exposes /v1 (REST, MCP, webhooks) through the cluster's existing entry point
 ```
 
@@ -557,7 +561,7 @@ Webhook HMAC rotation (the only rotation that must not drop deliveries while sen
 
 Fail-closed behavior: with no previous secret configured (unset or empty), only `CTI_WEBHOOK_SECRET` is accepted; if the active secret set is empty, all webhooks are rejected with 403.
 
-All other secrets (API token, Mistral key, NVD key, S3 keys, TEM SMTP, Free Mobile SMS): update the value in `cti-credentials` (or the Helm values) and `kubectl rollout restart deployment -n cti`; consumers of `CTI_API_TOKEN` (MCP client, snapshot CronJob) must be updated to the new token.
+All other secrets (API token, Mistral key, NVD key, S3 keys, TEM SMTP, Free Mobile SMS): update the value in `cti-credentials` (or the Helm values) and `kubectl rollout restart deployment -n cti`; consumers of `CTI_API_TOKEN` (MCP client and other API clients) must be updated to the new token.
 
 Post-rotation verification checklist:
 

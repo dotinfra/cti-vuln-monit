@@ -119,7 +119,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/v1/alerts/42"
 # (existing matches, last 30 days, KEV/CERT-FR — tune with CTI_REMATCH_WINDOW_DAYS,
 # 0 = full re-correlation) and returns counts
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$BASE/v1/inventory/reload"
-# immediate SQLite snapshot to Object Storage (the daily CronJob does the same at 03:30 UTC)
+# immediate SQLite snapshot to Object Storage (the scheduler also runs it daily)
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$BASE/v1/admin/snapshot"
 # smoke-test the notification channels: one test SMS + one test email, per-channel results
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$BASE/v1/admin/test-notifications"
@@ -417,6 +417,7 @@ podman compose up --build
 
 ## 9. CI, lockfile and image
 
+Use Python 3.15 or later. Use `uv` 0.14.0 or later.
 Dependencies are locked in `uv.lock` (`uv lock`, commit it; `uv sync --all-extras`
 reproduces the dev venv). The Docker image is built **from the lockfile**: the
 Dockerfile installs `uv` and runs `uv sync --locked --extra s3 --extra mcp`
