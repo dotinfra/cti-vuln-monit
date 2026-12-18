@@ -196,16 +196,13 @@ secrets:
   cockpitSecretKey: ""
   cockpitProjectId: ""
 
-# Daily snapshot (RPO 24 h): a curl CronJob calls POST /v1/admin/snapshot on the
-# API. This avoids mounting the RWO PVC in a second pod and keeps the SQLite
-# backup inside the running process (WAL-consistent, architecture doc, section 11).
+# Daily snapshot (RPO 24 h): the application scheduler calls the SQLite snapshot
+# function directly. This keeps the backup inside the running process
+# (WAL-consistent, architecture doc, section 11). The application scheduler must
+# be enabled.
 snapshot:
   enabled: true
   schedule: "30 3 * * *"
-  curlImage: curlimages/curl:8.24.0
-  # Secret holding CTI_API_TOKEN for the snapshot CronJob. Empty = the
-  # chart-managed secret; set it when the token comes from externalSecretName.
-  apiTokenSecretName: ""
 
 # Egress filtering (issue #13, architecture doc section 12): the pod only
 # talks to the allowlisted CTI sources, the Mistral API, the SMS/email relays,

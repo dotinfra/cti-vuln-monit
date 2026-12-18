@@ -106,14 +106,14 @@ Primary: infrastructure, platform, and SecOps engineers of small teams (dotinfra
 - NFR-4 Observability: structured JSON logs, Prometheus-format metrics, per-job and per-source freshness metrics, AI token usage metrics.
 - NFR-5 Latency: webhook acknowledgment within 5 seconds (p95), measured at request receipt. No other latency service level; API responses are best effort.
 - NFR-6 Data retention: 24 months for normalized data; raw archives tiered to Glacier after 90 days.
-- NFR-7 Hosting (Scaleway Kapsule, PAR-2, existing cluster): a single always-on Deployment pod (one replica — the RWO volume and the single-writer SQLite design preclude horizontal scaling, which is not needed at this scale) hosting API, scheduler, and webhook receiver; operational state in SQLite (WAL mode) on a Persistent Volume; a daily snapshot CronJob uploads the database snapshot and raw archives to Object Storage; ingestion may also run as a Kubernetes CronJob using the run entry point (`python -m cti run` is one pass), provided a single-writer discipline is maintained; the webhook endpoint is exposed through the cluster's existing ingress; a documented full-rebuild procedure (cti rebuild) re-polls all sources from scratch.
+- NFR-7 Hosting (Scaleway Kapsule, PAR-2, existing cluster): a single always-on Deployment pod (one replica — the RWO volume and the single-writer SQLite design preclude horizontal scaling, which is not needed at this scale) hosting API, scheduler, and webhook receiver; operational state in SQLite (WAL mode) on a Persistent Volume; the application scheduler runs a daily job that uploads the database snapshot to Object Storage; ingestion may also run as a Kubernetes CronJob using the run entry point (`python -m cti run` is one pass), provided a single-writer discipline is maintained; the webhook endpoint is exposed through the cluster's existing ingress; a documented full-rebuild procedure (cti rebuild) re-polls all sources from scratch.
 - NFR-8 Cost (storage-only marginal): compute reuses the existing Kapsule cluster — no additional compute unit is provisioned; marginal cost is limited to the Persistent Volume block storage and Object Storage, with a target under 5 EUR per month, pre-tax.
 
 ## 8. MVP and milestones
 
 | Milestone | Scope |
 |---|---|
-| M0 Bootstrap | Repo layout, CI, Kubernetes manifests (Deployment, PVC, Secret, snapshot CronJob, ingress), config, migrations |
+| M0 Bootstrap | Repo layout, CI, Kubernetes manifests (Deployment, PVC, Secret, ingress), application scheduler, config, migrations |
 | M1 Ingest | NVD + KEV connectors, normalization, SQLite storage, raw archive to Object Storage |
 | M2 Correlation | Inventory, matching, priority engine, email notifications, daily digest |
 | M3 Emergency + AI | EPSS + CERT-FR connectors, SMS routing, escalation logic, Mistral analyzer |

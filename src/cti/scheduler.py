@@ -2,7 +2,7 @@
 
 Cadences (architecture doc, section 3): CERT-FR 15 min, NVD + KEV 30 min,
 OSV 120 min, EPSS daily, digest daily 08:00 UTC, Tier C archive consolidation
-daily 02:30 UTC (issue #20).
+daily 02:30 UTC (issue #20), SQLite snapshot daily 03:30 UTC.
 """
 
 from __future__ import annotations
@@ -43,6 +43,7 @@ from .pipeline.normalize import upsert_vulnerability
 from .pipeline.priority import apply_decision, compute_priority
 from .storage.archive import archive_records, consolidate_completed_months
 from .storage.object_storage import ObjectStorage
+from .storage.snapshots import snapshot_sqlite
 
 logger = logging.getLogger(__name__)
 
@@ -547,4 +548,12 @@ def build_scheduler(settings: Settings | None = None):
         max_instances=1,
         coalesce=True,
     )
+    if settings.snapshot_enabled:
+        scheduler.add_job(
+            lambda: snapshot_sqlite(settings),
+            CronTrigger.from_crontab(settings.snapshot_schedule, timezone="UTC"),
+            id="snapshot",
+            max_instances=1,
+            coalesce=True,
+        )
     return scheduler
