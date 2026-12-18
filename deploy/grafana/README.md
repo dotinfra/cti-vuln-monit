@@ -29,7 +29,7 @@ daily token budget, and API/admin/push health (admin panel incl.
 `cti_test_notifications_total` per-channel results of the notification smoke
 test). Default time range: last 6 h, refresh 30 s.
 
-## Règles de mise à jour (metrics ↔ dashboard)
+## Update rules (metrics ↔ dashboard)
 
 Whenever the `cti_*` metrics change in `src/cti/metrics.py` (new metric, added /
 renamed / removed label), update together, in the same PR:

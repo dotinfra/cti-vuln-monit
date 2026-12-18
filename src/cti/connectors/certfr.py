@@ -1,4 +1,4 @@
-"""CERT-FR (ANSSI) RSS connector: alertes, avis and bulletins (FR-1).
+"""CERT-FR (ANSSI) RSS connector: alerts, advisories, and bulletins (FR-1).
 
 Conditional requests: per-feed ETag / Last-Modified validators are kept in
 `http_state` (persisted by the caller in connector_state) and passed to

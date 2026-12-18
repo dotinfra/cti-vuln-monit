@@ -2,7 +2,7 @@
 
 ## Every change
 - `ruff check .` and `pytest tests/` must pass (CI runs both, Python 3.15; dev extras: `pip install -e ".[dev]"`, add `.[dev,mcp]` to run the MCP tests locally like CI).
-- Doc à jour, imposé par `tests/test_release_rules.py` : toute sous-commande CLI (`src/cti/__main__.py`), toute route REST (`src/cti/api/routes.py`, `src/cti/api/webhooks.py`) et tout outil MCP (`src/cti/api/mcp.py`) doit être documenté dans `docs/usage.md` (et la surface API/MCP aussi dans `docs/architecture.md` section 9). Alignement des surfaces : une feature exposée en REST/MCP/CLI doit exister et être documentée sur chaque surface concernée — la table `CROSS_SURFACE_FEATURES` dans `tests/test_release_rules.py` liste les features transversales connues, y ajouter toute nouvelle feature exposée sur plusieurs surfaces.
+- Keep the docs up to date. `tests/test_release_rules.py` enforces this rule. Document every CLI subcommand (`src/cti/__main__.py`), REST route (`src/cti/api/routes.py`, `src/cti/api/webhooks.py`), and MCP tool (`src/cti/api/mcp.py`) in `docs/usage.md`. Also document the API and MCP surfaces in `docs/architecture.md` section 9. Each feature exposed through REST, MCP, or CLI must exist and be documented on every relevant surface. The `CROSS_SURFACE_FEATURES` table in `tests/test_release_rules.py` lists known cross-surface features. Add each new multi-surface feature to this table.
 - Work on a feature branch and open a PR against `main`. Never push to `main` or `gh-pages` directly — `gh-pages` is published only by the release workflow.
 
 ## Release checklist (mandatory on every version bump)

@@ -1,19 +1,17 @@
-# Configuration Dependabot — cti-vuln-monit
-# Doc : https://docs.github.com/fr/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+# Dependabot configuration — cti-vuln-monit
+# Docs: https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
 #
-# Les mises à jour de sécurité (CVE) sont ouvertes dès leur publication,
-# indépendamment de la planification ci-dessous : les `schedule` ne règlent
-# que les mises à jour de version régulières.
+# Security updates (CVE) open as soon as they are published.
+# The `schedule` values below apply only to regular version updates.
 
 version: 2
 
-# Branche cible unique (le repo n'a qu'un flux de release sur main) et
-# reviewer systématique : toutes les PR Dependabot atterrissent sur
-# nlacourte pour revue avant merge.
+# Only one target branch: this repo has one release flow on main.
+# nlacourte reviews all Dependabot PRs before merge.
 updates:
-  # Dépendances Python : pyproject.toml + uv.lock (le lockfile uv est suivi
-  # nativement par l'écosystème "pip"). Les bornes du pyproject
-  # (ex. mistralai>=3,<4) sont respectées par Dependabot.
+  # Python dependencies: pyproject.toml + uv.lock. The uv lockfile is tracked
+  # natively by the "pip" ecosystem. Dependabot respects the pyproject.toml
+  # bounds (for example, mistralai>=3,<4).
   - package-ecosystem: "pip"
     directory: "/"
     target-branch: "main"
@@ -30,18 +28,18 @@ updates:
       - "dependencies"
       - "python"
     groups:
-      # Une seule PR pour toutes les mises à jour de version (dans la
-      # limite des bornes du pyproject) pour garder la liste des PR lisible.
-      # Les mises à jour de sécurité (CVE) restent des PR individuelles.
+      # Open one PR for all version updates within the pyproject.toml bounds.
+      # This keeps the PR list readable.
+      # Security updates (CVE) remain individual PRs.
       python-version-updates:
         patterns:
           - "*"
         applies-to: "version-updates"
 
-  # Image de base du Dockerfile : debian:trixie-slim (tag flottant, le
-  # digest est rafraîchi) + la directive "# syntax=docker/dockerfile:1".
-  # Hors périmètre de Dependabot : PYTHON_VERSION=3.15.3 (ENV) et
-  # "pip install uv==0.11.13" dans le Dockerfile.
+  # Base Docker image: debian:trixie-slim (floating tag, refreshed digest)
+  # and the "# syntax=docker/dockerfile:1" directive.
+  # Outside Dependabot scope: PYTHON_VERSION=3.15.3 (ENV) and
+  # "pip install uv==0.11.13" in the Dockerfile.
   - package-ecosystem: "docker"
     directory: "/"
     target-branch: "main"
@@ -63,10 +61,10 @@ updates:
           - "*"
         applies-to: "version-updates"
 
-  # Actions GitHub des workflows .github/workflows/*.yml
+  # GitHub Actions in .github/workflows/*.yml
   # (actions/checkout, actions/setup-python, azure/setup-helm,
-  #  docker/*, softprops/action-gh-release). Groupées en une seule PR :
-  # ce sont des mises à jour de CI sans impact runtime, à merger en bloc.
+  #  docker/*, softprops/action-gh-release). Group them into one PR:
+  # these CI updates have no runtime impact. Merge them together.
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "main"
@@ -88,10 +86,10 @@ updates:
           - "*"
         applies-to: "version-updates"
 
-  # Chart Helm : seules les images taguées dans les values sont suivies,
-  # ici curlImage (curlimages/curl) utilisé par le cronjob de snapshot.
-  # L'image applicative a `tag: ""` (défaut = appVersion du Chart.yaml,
-  # bumpé par le process de release) : rien à suivre ici.
+  # Helm chart: Dependabot tracks only tagged images in values,
+  # here curlImage (curlimages/curl) used by the snapshot CronJob.
+  # The application image has `tag: ""` (default = appVersion from Chart.yaml,
+  # updated by the release process): no tracking needed here.
   - package-ecosystem: "docker"
     directory: "/deploy/helm/cti-vuln-monit"
     target-branch: "main"
