@@ -1,6 +1,6 @@
 """EPSS refresh and CERT-FR alert ingestion tests (FR-1/FR-5, issue #7).
 
-Covers: CERT-FR feed fixtures (alerte vs avis) and certfr_alert flagging,
+Covers: CERT-FR feed fixtures (alert vs advisory) and certfr_alert flagging,
 EPSS daily refresh of known CVEs with epss_updated_at, the CERT-FR alert
 escalation path (existing P1 raised to P0 with re-notification), and the
 scheduler missed-run configuration (coalesce / max_instances / misfire).
@@ -177,14 +177,14 @@ def test_certfr_connector_sends_validators_and_skips_304(monkeypatch):
         },
     )
     records = connector.fetch()
-    # The 304 alerte feed is skipped; only the avis entry comes back.
+    # The 304 alert feed is skipped; only the advisory entry comes back.
     assert [r.payload["kind"] for r in records] == ["avis"]
-    # The stored validators were sent for the alerte feed.
+    # The stored validators were sent for the alert feed.
     alerte_call = next(c for c in calls if c["url"] == FEEDS["alerte"])
     assert alerte_call["etag"] == '"a1"'
     assert alerte_call["modified"] == "Tue, 21 Oct 2026 12:00:00 GMT"
-    # Validators are stored per feed: alerte refreshed from the 304 headers,
-    # avis stored from the 200 response.
+    # Validators are stored per feed: alert refreshed from the 304 headers,
+    # advisory stored from the 200 response.
     assert connector.http_state["alerte"]["etag"] == '"a2"'
     assert connector.http_state["avis"] == {
         "etag": '"v9"',

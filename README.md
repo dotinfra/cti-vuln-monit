@@ -25,7 +25,7 @@ python -m cti serve          # API + scheduler, listens on :8080
 
 All settings come from environment variables with the CTI_ prefix (see src/cti/config.py). Secrets (API token, webhook HMAC secret, Mistral key, S3 credentials, SMTP/SMS credentials) are provided via Kubernetes Secrets in production. Secret rotation, including the dual-secret webhook HMAC overlap window (`CTI_WEBHOOK_SECRET_PREVIOUS`), is documented in [docs/architecture.md](docs/architecture.md) section 12.1.
 
-Optional: an NVD API key raises the NVD API 2.0 rate limit (anonymous ~5 req/30 s, with key 50 req/30 s). Request a free key at https://nvd.nist.gov/developers/request-an-api-key, then set `CTI_NVD_API_KEY` (Helm: `secrets.nvdApiKey`). Without it the connector works anonymously with backoff on 429.
+Optional: an NVD API key raises the NVD API 2.0 rate limit (anonymous ~5 req/30 s, with key 50 req/30 s). Request a free key on the [NVD developer portal](https://nvd.nist.gov/developers/request-an-api-key), then set `CTI_NVD_API_KEY` (Helm: `secrets.nvdApiKey`). Without it the connector works anonymously with backoff on 429.
 
 Optional: a GitHub token raises the GitHub API rate limit used by the GHSA and CVE.org connectors (60 requests/hour anonymous, 5000/hour with a token; one pipeline cycle uses at most ~31 GitHub requests: 1 advisory search + up to 30 commit lookups). Create a classic PAT with the read-only `public_repo` scope (or a fine-grained PAT with "Contents: Read-only" on the `CVEProject/cvelistV5` repo), then add `CTI_GITHUB_TOKEN` to the `cti-external-api-keys` Kubernetes secret. Without it the connectors still work, but the hourly anonymous quota can be exhausted.
 
@@ -108,8 +108,8 @@ from `cti-credentials` and `cti-external-api-keys`. Retrieve the API token with:
 
 ## CI
 
-GitHub Actions runs ruff, pytest, a Docker image build, helm lint + template and
-MCP smoke tests on every push and PR (see [.github/workflows/ci.yml](.github/workflows/ci.yml));
+GitHub Actions runs ruff, Markdown lint, pytest, a Docker image build,
+helm lint + template and MCP smoke tests on every push and PR (see [.github/workflows/ci.yml](.github/workflows/ci.yml));
 on SemVer tags (`vX.Y.Z`), [.github/workflows/release.yml](.github/workflows/release.yml)
 publishes the image to GHCR and the Helm chart to GitHub Pages (see *Releases* above).
 On every push/PR touching `docs/` or `mkdocs.yml`, [.github/workflows/docs.yaml](.github/workflows/docs.yaml)

@@ -35,6 +35,7 @@ dependencies = [
 s3 = ["boto3>=1.34"]
 mcp = ["mcp>=1.0"]
 dev = [
+    "pymarkdownlnt>=0.9,<1",
     "pytest>=8",
     "respx>=0.21",
     "ruff>=0.5",

@@ -7,8 +7,8 @@ operate the CLI. Product/architecture references stay in [prd.md](prd.md) and
 ## 1. Deploy
 
 Prerequisites (applied once, e.g. with Terraform): namespace `cti`, secret
-`cti-credentials` (S3 + SMTP + generated `CTI_API_TOKEN` / `CTI_WEBHOOK_SECRET`
-+ SMS), pull secret if the registry is private, the S3 bucket, and the DNS
+`cti-credentials` (S3, SMTP, generated `CTI_API_TOKEN` and `CTI_WEBHOOK_SECRET`,
+and SMS), pull secret if the registry is private, the S3 bucket, and the DNS
 record + TLS certificate for the ingress host. All environment-specific values
 (bucket, host, registry, addresses, inventory, external secret names) live in
 your own environment values file (e.g. a private `values-prod.yaml` kept out
@@ -42,8 +42,8 @@ CERT-FR, `api.github.com`, `cveawg.mitre.org`, `ubuntu.com`,
 `security-metadata.canonical.com`, `api.mistral.ai`,
 `smsapi.free-mobile.fr`, `s3.fr-par.scw.cloud`, `smtp.tem.scaleway.com`.
 
-Optional NVD API key: request a free one at
-https://nvd.nist.gov/developers/request-an-api-key and pass it with
+Optional NVD API key: request a free one on the
+[NVD developer portal](https://nvd.nist.gov/developers/request-an-api-key) and pass it with
 `--set-string secrets.nvdApiKey=...` (env `CTI_NVD_API_KEY`). It raises the NVD
 API 2.0 rate limit from ~5 to 50 requests/30 s; without it the connector runs
 anonymously and backs off on 429.
@@ -423,7 +423,7 @@ Dockerfile installs `uv` and runs `uv sync --locked --extra s3 --extra mcp`
 (`--locked` fails the build if `uv.lock` is stale), so the image ships exactly
 the locked versions.
 
-GitHub Actions on every push and PR: ruff, pytest, a Docker image build
+GitHub Actions on every push and PR: ruff, Markdown lint, pytest, a Docker image build
 (`docker/build-push-action`, load only), helm lint + template, MCP smoke tests.
 Releases are SemVer tags (`vX.Y.Z`): the release workflow validates the tag,
 pushes the image to GHCR and publishes the Helm chart to the GitHub Pages
