@@ -52,6 +52,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#changelog">Changelog</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#250">2.5.0</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#240">2.4.0</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#231">2.3.1</a>
@@ -240,6 +242,8 @@
 on a running instance. The version is configured in exactly two files:
 <code>src/cti/__init__.py</code> (app) and <code>deploy/helm/cti-vuln-monit/Chart.yaml</code> (chart + image tag).</p>
 <h2 id="changelog">Changelog</h2>
+<h3 id="250">2.5.0</h3>
+<p>The daily SQLite snapshot now runs in the application scheduler instead of a Helm CronJob. <code>CTI_SNAPSHOT_ENABLED</code> and <code>CTI_SNAPSHOT_SCHEDULE</code> control the job. The default schedule is <code>30 3 * * *</code> UTC. The application scheduler must be enabled. The <code>snapshot.curlImage</code> and <code>snapshot.apiTokenSecretName</code> Helm values are removed. <code>POST /v1/admin/snapshot</code> remains available for on-demand snapshots. The release workflow now syncs <code>main</code> and SemVer tags to GitLab after the GitHub release. GitLab CI publishes the MkDocs site to GitLab Pages and creates GitLab releases. Release artifacts stay on GitHub and GHCR. Tooling updates include Python 3.15 in the docs workflows, <code>uv</code> 0.14.0, dependency updates, and Markdown lint.</p>
 <h3 id="240">2.4.0</h3>
 <p>Default Mistral model changed to mistral-5-nano (1M context, was mistral-small-latest with 256k), with reasoning effort set to high (the API default). Mistral 5 Nano is an open-weight 95B (6.7B active) MoE model built for high-volume, latency- and cost-sensitive workloads. The max level remains available as an override for workloads that need more reasoning. Updated config defaults, Helm values, tests, and documentation.</p>
 <h3 id="231">2.3.1</h3>
