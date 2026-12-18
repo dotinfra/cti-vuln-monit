@@ -46,141 +46,113 @@ Security fixes from the Sunfire scan (7 HIGH findings closed). Default credentia
 
 Fix ingestion source `ubuntu`: the Ubuntu CVE API (`ubuntu.com/security/cves.json`) rejects `limit > 20` with HTTP 422 ("Must be greater than or equal to 1 and less than or equal to 20"), so every page request failed and the source reported no records. `PAGE_LIMIT` is now 20 (API max) and `MAX_PAGES_PER_CYCLE` raised to 100 to keep the same ~2000 records per 30-min cycle cap; regression test asserts the `limit` query param never exceeds 20.
 
-
 ### 2.0.0
 
 Major: the REST API switches to HAL/HATEOAS (`application/hal+json`) — BREAKING for REST clients (responses are now HAL resources/collections instead of flat arrays). `GET /` is the public entry point with the starting `_links`; every resource carries `_links` (self + related + actions with their HTTP method) and `_embedded`; collections use uniform `limit`/`offset` (next/prev links + `page`), `sort=-<field>`, `fields=a,b,c`; errors share `{"error": {"status", "code", "message"}}` with coherent HTTP status. Security hardening (HTTP exposure review): the FastAPI docs pages (`/docs`, `/redoc`, `/openapi.json`) and `GET /v1/version` now require the bearer token — only `GET /` (links only) and `GET /v1/health` stay public. New GraphQL API at `/graphql` (strawberry, introspection on, GraphiQL on GET), fully behind the bearer token: queries version/assets/asset/alerts/alert/vulnerabilities/sources, mutations ackAlert/reloadInventory/snapshot/testNotifications. New ingestion source `ubuntu` (Ubuntu CVE tracker, `CTI_UBUNTU_RELEASE` default `resolute`, cursor on updated_at, per-release package statuses, egress `ubuntu.com`). Direct DB access without exec into the pod: shared `cti.queries` module powering REST, MCP (`list_assets`, `list_alerts`, `get_alert`) and CLI (`cti assets`, `cti alerts [--priority|--asset|--candidates|--acknowledged]`, `cti alert <id>`), pinned by `CROSS_SURFACE_FEATURES`.
-
 
 ### 1.5.0
 
 CLI surface aligned with REST/MCP for the inventory hot-reload + CPython 3.15.3. New `python -m cti reload-inventory [--window-days N]` subcommand — the exact CLI twin of `POST /v1/inventory/reload` and the MCP `reload_inventory()` tool (same `scheduler.reload_inventory()`: reload `inventory.yaml`, upsert assets, re-correlate scoped CVEs, supersede stale alerts, re-evaluate priority/dispatch with FR-6 dedup); the previous `rematch` subcommand is kept as an alias so existing `kubectl exec ... cti rematch` invocations keep working. The feature is now pinned in `CROSS_SURFACE_FEATURES` (tests/test_release_rules.py) so CLI/REST/MCP stay aligned, and documented in `usage.md` + this file. Dockerfile: `PYTHON_VERSION=3.15.3` with the official python.org SHA-256 — Python 3.15.3 (2026-12-08) fixes both P2 alerts on the `python` asset: CVE-2026-6100 (gh-148395, dangling pointer in lzma/bz2/gzip/zlib decompressors on `MemoryError`) and CVE-2026-4786 (gh-148169, `%action` dash-prefix bypass in `webbrowser.open()`).
 
-
 ### 1.4.2
 
 Last-run timestamps per ingestion source, persisted in `connector_state` as `<source>_last_run_ok` / `<source>_last_run_failed` (plain ISO-8601 UTC strings, set on every completed or failed pipeline run of the source, epss included) and exposed by MCP `list_sources()` as `last_run_ok` / `last_run_failed` — so connector liveness is visible in the DB/MCP without writing empty log files to the bucket (`logs/<source>.log` is still only written when the connector actually logged something during the run).
-
 
 ### 1.4.1
 
 CLI + docs for alert acknowledgment: new `python -m cti ack <alert_id> [--by <name>]` subcommand (same effect as `POST /v1/alerts/{id}/ack`, run in the pod against the production SQLite; exit 1 when no active alert has this id), documented in `usage.md` together with the REST and MCP forms (dedicated "Acknowledge an alert" section with curl / kubectl exec / MCP examples and the ack semantics: flagged in history, never re-notified at same/lower priority, escalation still notifies).
 
-
 ### 1.4.0
 
 Alert acknowledgment + AI false-positive filter. `alerts` gains `acknowledged_at` / `acknowledged_by` (additive columns, auto-migrated on existing databases); new `POST /v1/alerts/{alert_id}/ack` (bearer token, optional `{"by": "..."}` body) and MCP `acknowledge_alert(alert_id, by="")`; `GET /v1/alerts` exposes the ack state and an `acknowledged=true|false` filter. An acknowledged alert stays active and in history but is never re-notified at the same or lower priority — an escalation still supersedes it and notifies (FR-6). On the triage side, a confident (`confidence >= 0.8`) `relevant=false` verdict from the AI analyzer now downgrades a would-be P2 confirmed match to P3: the active alert is self-superseded (history kept), no new alert is created, nothing is notified (metric `cti_ai_false_positives_total{asset}`); KEV/CERT-FR and all P1 signals are never downgraded. The verdict is content-hash cached, so a re-ingested CVE keeps its downgrade.
-
 
 ### 1.3.1
 
 cveorg fixes (regression CVE-2026-124275, missed during the 2026-12-09 pod outage) + backlog caps + inventory docs: `_cveorg` now parses the real cveawg payload (CVE Record v5: `cveMetadata` + `containers.cna`) instead of the legacy `{"cve": ...}` wrapper — cveorg-ingested CVEs used to land as empty shells (no title/description/CVSS/dates) and could never reach a confirmed match; `containers.cna.affected` is converted to `tags["affected"]` (same shape as the NVD CPE bounds) so CPE+version matching works, CVSS comes from the `cvssV3_1`/`cvssV4_0` metrics list. A failed cveawg detail fetch (non-200/exception) no longer advances the commit cursor past its commit: failed CVE ids are reported and retried on the next run instead of being silently dropped. Backlog caps raised to drain faster after an outage: `MAX_LIST_PAGES` 10→30, `MAX_COMMITS_PER_CYCLE` 100→300, `MAX_CVE_DETAILS` 200→600 (still inside the authenticated GitHub rate limit at the 30-min cadence). Docs: `usage.md` now states that alerts only fire on confirmed matches and shows a `identifiers.cpe` example (keyword-only hits stay candidates, issue #36); the demo inventory declares CPEs (php, go).
 
-
 ### 1.3.0
 
 per-connector logs on the bucket + MCP access: each pipeline run captures the log records a connector emits during its fetch and uploads them as `logs/<source>.log` on Object Storage (one file per connector, overwritten each run; best effort, never blocks ingestion). New MCP tools: `list_sources()` (ingestion sources with last state update + log availability) and `get_connector_log(source, max_lines)` (tail of `logs/<source>.log`). New `src/cti/connectors/logs.py`, wired in the scheduler fetch loop.
-
 
 ### 1.2.1
 
 fixes: the GHSA `updated` date filter and the cvelistV5 `since` param are now sent as `YYYY-MM-DDTHH:MM:SSZ` (GitHub rejects microseconds with HTTP 422, which made every ghsa poll fail); the release workflow sets `create-storage-record: false` on `actions/attest` (the SBOM artifact lives in the docker job, so the org-level storage record always failed with a warning — the OCI attestation itself is still pushed to GHCR).
 
-
 ### 1.2.0
 
 version-change notification: at boot the running (app, image) version is compared with the last one persisted in `connector_state` (`app_version`); on a change (deploy / helm upgrade) an email is sent to the configured recipients and the new version is persisted (first boot sends nothing). Best effort (a failure never blocks startup), metric `cti_version_change_notifications_total{status}`. New `src/cti/version_notif.py`, called from the app lifespan. Also adds project skills under `skills/` (release, add-ingestion-source, review-pr, debug-ingestion), referenced from `AGENTS.md`.
-
 
 ### 1.1.2
 
 no more skipped events between polls (PR #6, regression for CVE-2026-124275): the cveorg connector persists a cursor (last processed cvelistV5 commit SHA) in `connector_state` and pages the commits list (100/page) until the cursor, so no commit is ever skipped whatever the volume; the cursor only advances over processed commits, so a cycle truncated by the rate-limit caps resumes on the next run and a failed commit detail is retried. The GHSA connector pages the whole `updated >= 48h` window of `GET /advisories` (sorted by updated desc) instead of the first page only, deduplicating by `ghsa_id` across pages. `Connector` gains an optional `cursor` attribute, restored/persisted by the scheduler next to the HTTP validators. New tests: cursor advance/skip/pagination/cap/retry, end-to-end cursor persistence across two pipeline runs, upsert idempotence.
 
-
 ### 1.1.1
 
 fixes around the 1.1.0 sources: the GHSA connector now calls `GET /advisories` (the `/search/advisories` route does not exist and returned 404 in prod; response is a bare array, focused lookups use `cve_id`), the release workflow `manifest` job gains `artifact-metadata: write` so the SBOM attestation is actually attached to the published image, the per-source scheduler cadences are documented in section 8, and the changelog/source lists are kept in sync (enforced by `tests/test_release_rules.py` + `AGENTS.md`). Dead settings `poll_kev_minutes` removed.
-
 
 ### 1.1.0
 
 new ingestion sources (PR #4): GitHub Advisory Database (GHSA, `api.github.com/search/advisories`) and CVE.org CVE List v5 (recent `cvelistV5` commits, resolved per-commit through the GitHub single-commit API, CNA records fetched from `cveawg.mitre.org`), polled every 30 min alongside NVD/KEV. Closes the detection gap for CNA advisories published outside NVD/OSV (e.g. CVE-2026-124275, kube-apiserver RCE). Optional `CTI_GITHUB_TOKEN` (any read-only token) raises the GitHub rate limit from 60 to 5000 requests/hour. New connectors `src/cti/connectors/ghsa.py` / `cveorg.py`, normalization handlers in `pipeline/normalize.py`, new `ghsa`/`cveorg` metric label values, egress allowlist entries `api.github.com` + `cveawg.mitre.org`.
 
-
 ### 1.0.5
 
 security fix (CodeQL information exposure through exceptions): raw `str(exc)` is never returned to API/MCP clients anymore. `POST /v1/admin/snapshot` answers a static 502 (full exception in server logs only), the MCP bootstrap reports the ImportError type name only, and notification errors (dispatch + smoke test, stored in `Notification.error` and served by `GET /v1/alerts/{id}`) are sanitized to `<ExceptionType> (HTTP <status>)` via a new `_public_error()` helper — `SmsError` now carries `status_code`. Provider exceptions can embed the request URL (e.g. the SMS API key in the query string); the detailed operator message stays in the logs. Tests assert the sanitized format and that raw messages no longer leak.
-
 
 ### 1.0.4
 
 dependency bumps (Dependabot): `actions/setup-python` 6.0.0 → 7.1.0, `docker/login-action` 3.2.0 → 4.8.0 (CI workflows only, no runtime impact).
 
-
 ### 1.0.3
 
 metrics boot init: `init_metric_series()` (called once from `create_app`) pre-creates every in-process `cti_*` series at 0 (counters, histograms, gauges; dynamic labels seeded from the boot context: inventory assets, declared webhook sources, API route templates), so the Grafana dashboard shows 0 instead of "no data" after a pod restart until each series records its first event. `cti_source_last_success_timestamp_seconds` is seeded at boot time; `cti_ai_daily_token_budget` at the configured budget. No metric name or label changed (dashboard unchanged); DB-derived gauges stay handled by `record_db_gauges()`. Details in section 12.2. Tests in tests/test_metrics.py.
-
 
 ### 0.26
 
 bandwidth-efficient re-fetches via HTTP conditional requests: connectors with a stable URL (CISA KEV, CERT-FR RSS feeds) persist their ETag / Last-Modified validators in `connector_state` (`<source>_http_state`, JSON, restored into `Connector.http_state` on each run) and re-send them as `If-None-Match` / `If-Modified-Since`; a `304 Not Modified` answer makes `fetch()` return None and skips ingestion entirely (payload unchanged, already deduplicated on source + external_id). KEV: one tiny 304 instead of the full multi-MB catalog every 30 min (the daily kev sync_check stays due until the next non-304 fetch); CERT-FR: per-feed validators handed to feedparser, a 304 feed is skipped. NVD needs no validators (its API sends none) — the incremental `lastModStartDate` window already limits downloads; EPSS/OSV URLs are query-dependent (OSV is a POST), so conditional requests do not apply. Validators are cleared when a 200 stops carrying them (no stale validators sent). New metric `cti_ingestion_not_modified_total{source}`. Tests in tests/test_kev.py, tests/test_epss_certfr.py, tests/test_metrics.py.
 
-
 ### 0.25
 
 enriched re-notification for P0/P1 (PRD U1, FR-6): the immediate SMS/email is never delayed by the AI call; once the Mistral analysis is available, an enriched copy is re-sent once per (alert, channel) as `<channel>_enriched` (SMS leads with the one-line AI summary, email subject suffixed `[AI]`, body gains the AI summary paragraph). FR-6 dedup applies to the enriched variant; the AI still never sets P0, and a failing/exhausted analysis never blocks or re-sends anything. Metrics: `cti_notifications_total` gains the `<channel>_enriched` channel values (the Grafana notifications panel aggregates `sum by (channel, status)`, so the new series show up without a dashboard change).
-
 
 ### 0.24.1
 
 SQLite write-lock hardening (prod incident: MCP `reload_inventory` failed with `database is locked` while a pipeline run held the write lock): every connection now sets `busy_timeout=30s` (connect `timeout=30`, `PRAGMA busy_timeout=30000`) so a writer waits for the lock instead of failing — this also covers external writers (`kubectl exec cti rematch`, one-shot CLI) — and the pod's long write sections (pipeline run, inventory reload, digest, webhook background processing) are serialized in-process with `db.write_lock` (a `threading.Lock`), so they never contend with each other. The webhook fast-ack path stays lock-free (busy_timeout only) to protect the 5 s NFR-5 budget. Tests in tests/test_db_lock.py, incl. an acceptance test where an external writer holds the lock for 1 s during a reload.
 
-
 ### 0.24
 
 second external secret for API keys + notification smoke test: the Helm chart accepts `externalApiKeysSecretName` (a second `envFrom` secretRef after `externalSecretName`; prod uses `cti-external-api-keys` holding `CTI_MISTRAL_API_KEY` / `CTI_NVD_API_KEY` / optional `CTI_GITHUB_TOKEN`), and the chart-managed secret no longer emits those two keys when empty. New admin smoke test: `POST /v1/admin/test-notifications` and MCP tool `test_notifications()` send one test SMS and one test email through the configured channels and return per-channel results (a failing channel never blocks the other); metrics `cti_test_notifications_total{channel,status}` and `cti_admin_actions_total{action="test_notifications"}` (shown in the dashboard's admin panel).
-
 
 ### 0.23
 
 issue #36: unconfirmed keyword-only matches ("no inventory match") are candidates, not alerts. `Alert.kind` (alert|candidate) distinguishes them; a boot migration in `init_db` reclassifies pre-existing P3 rows on older databases. The pipeline persists the Match but creates no alert and dispatches nothing until the match becomes confirmed (escalation from candidate still notifies; FR-6 dedup applies to alerts); `persist_match` now updates `confidence` on re-match, so a keyword-only match can become confirmed on inventory reload. Exposure surfaces exclude candidates by default with an explicit opt-in: MCP `get_asset_exposure(asset_name, confirmed_only=True)` also returns an `unconfirmed_candidates` count, REST `/v1/alerts` and `/v1/vulnerabilities` accept `confirmed_only` (default true), `/v1/assets` reports `unconfirmed_candidates`, and alert payloads carry `kind`. The daily digest skips candidate notifications (marked `skipped`) and prints a single "N unconfirmed candidate(s) (no inventory match) not listed" line. Metrics: `cti_alerts{priority,kind}`, `cti_candidates` gauge, `cti_candidates_total{asset}`, `cti_digest_candidates_skipped_total`; the Grafana dashboard (`deploy/grafana/cti-vuln-monit-business-metrics.json`) gains candidate panels (current gauge, per-asset rate, digest-skipped stat) and the alerts panel filters `kind="alert"` (per the metrics↔dashboard update rule, section 12.2).
 
-
 ### 0.22.2
 
 `cti_version_info` now carries a single `version` label (app code version only; image/chart stay on GET /v1/version and MCP get_version) and the Grafana top widget is a stat panel showing just that latest version in large text (`legendFormat: "{{version}}"`).
-
 
 ### 0.22.1
 
 GET /metrics now requires the bearer token (the metrics reveal internal posture: alert counts, versions, API routes; the Cockpit push is outbound and unaffected); the Grafana version widget moved to the top of the dashboard as a stat panel showing only the latest app version in large text (`last_over_time(cti_version_info[10m])`, `legendFormat: "{{version}}"`, `textMode: "name"`; `cti_version_info` carries a single `version` label — the info-gauge pattern, value always 1, image/chart versions stay on GET /v1/version and MCP get_version).
 
-
 ### 0.22
 
 version observability + ops hardening: `cti_version_info{app,image,chart}` info gauge (always 1) exposed on GET /metrics and pushed to Cockpit (`record_version_gauge`), with a Grafana dashboard widget (`deploy/grafana/...-business-metrics.json`, table panel on `cti_version_info` with labelsToFields); the API metrics middleware now answers 499 at INFO on client disconnect (gateway timeout on a long endpoint) instead of an ERROR traceback; `cti rematch [--window-days N]` runs the full CVE re-correlation in-pod via `kubectl exec`, bypassing the HTTP gateway timeout. `GET /metrics` now requires the bearer token (it exposes internal posture) and the Grafana version widget moved to the top of the dashboard, showing latest values only (`last_over_time(cti_version_info[10m])`).
-
 
 ### 0.21
 
 hot inventory reload + version reporting + single-source versioning: the Deployment pod template carries a `checksum/config` annotation so a `helm upgrade` changing `tierA` rolls the pod (the ConfigMap is mounted with `subPath`, never hot-updated by kubelet); `POST /v1/inventory/reload` and the MCP `reload_inventory()` re-read the mounted file AND re-correlate the scoped CVEs (`rematch_inventory` in `pipeline/match.py`, `reload_inventory` in `scheduler.py`): matches are upserted, stale matches supersede their active alert (self-reference, FK-safe) and are deleted when alert-free, priority/dispatch re-evaluated with FR-6 dedup (only new or escalated alerts notify). The reload is scoped (existing matches, last `CTI_REMATCH_WINDOW_DAYS` = 30 days, KEV/CERT-FR flagged; `0` = full re-correlation) so it fits the API gateway timeout on large DBs. GET /v1/version and the MCP `get_version` tool expose the app, image (`CTI_IMAGE_TAG` = `.Chart.AppVersion`) and chart (`CTI_CHART_VERSION`) versions. The version is configured in exactly two files — `src/cti/__init__.py` (app; pyproject.toml reads it as a hatch dynamic version) and `Chart.yaml` (chart + image tag); `cti bump-version X.Y.Z` sets both at once, `--check` verifies alignment (usable in CI). `cti rematch` runs the full re-correlation in-pod (`kubectl exec deploy/cti-vuln-monit -n cti -- python -m cti rematch`), bypassing the HTTP gateway timeout that bounds the scoped `POST /v1/inventory/reload`.
 
-
 ### 0.20
 
 patch-level version matching (FR-4): the asset's `version_ranges` window (SemVer, parsed as PEP 440 specifiers; exact pin `==x.y.z` recommended) is intersected with the CVE's affected CPE bounds (`ranges_overlap` in `pipeline/match.py`); a CVE whose affected range does not overlap the deployed window is filtered out instead of alerting — conservative: unparseable or missing version info never suppresses an alert. Exact `identifiers.versions` take precedence over `version_ranges`. The prod inventory (private environment values file) is pinned to the exact deployed versions.
-
 
 ### 0.19
 
 observability (NFR-4): business metrics recorded at ingestion, webhooks, alerts, notifications, AI analysis and API/admin actions; exposed on GET /metrics (Prometheus text) and pushed to the Scaleway Cockpit metrics data source via Prometheus remote write (CTI_COCKPIT_PUSH_URL, every CTI_COCKPIT_PUSH_INTERVAL_SECONDS); requests authenticate with the IAM API key secret in the X-Auth-Token header (the only scheme the push endpoint accepts — X-Scw-* signatures get 401; the Cockpit token resource is deprecated in favor of IAM auth); push is best effort and never blocks the pipeline; egress allowlist extended with `**.cockpit.fr-par.scw.cloud`. Details in section 12.2.
 
-
 ### 0.18
 
 Kapsule CNI is Calico, not Cilium (operator's Terraform k8s configuration): the CiliumNetworkPolicy (toFQDNs) was removed; only the vanilla port-based egress NetworkPolicy remains, and networkPolicy.hosts in values.yaml is the documented allowlist.
-
 
 ### 0.17
 
@@ -188,81 +160,65 @@ egress filtering enforced by the Helm chart (issue #13): a vanilla egress Networ
 
 Secret rotation runbook (issue #15): the webhook HMAC verification accepts an optional previous secret (CTI_WEBHOOK_SECRET_PREVIOUS) during the rotation overlap window; unset or empty previous keeps single-secret mode, and an empty active secret set fails closed (403). Rotation procedure and verification checklist in section 12.1.
 
-
 ### 0.16
 
 Default Mistral model set to mistral-small-latest: 256k context is enough for the analyzer prompts (descriptions truncated to 2000 chars).
-
 
 ### 0.15
 
 issue #29 fixed: inventory assets are persisted on every pipeline run and by MCP reload_inventory (shared persist_assets), so get_asset_exposure returns all declared assets, not only matched ones.
 
-
 ### 0.14
 
 mistralai 3.x can return message.content as a list of content chunks (not a str); the analyzer now reassembles text chunks before json.loads (regression test added).
-
 
 ### 0.13
 
 the Docker image is built from the committed lockfile: the Dockerfile installs uv and runs `uv sync --locked --extra s3 --extra mcp`, so image dependencies == uv.lock exactly (pip resolution is no longer used in the image).
 
-
 ### 0.12
 
 moved to the mistralai SDK 3.x, pinned >=3,<4: the client import is now version-aware (top-level Mistral < 3.x, mistralai.client.Mistral in 3.x); chat.complete API unchanged.
-
 
 ### 0.11
 
 mistralai pinned to >=1.0,<2: version 3.x removed the top-level Mistral export (from mistralai import Mistral fails with "unknown location"), which broke the analyzer at runtime and in CI.
 
-
 ### 0.10
 
 Tier A configuration moved into the chart values (tierA block in values.yaml); the ConfigMap is rendered from values, no separate chart files. The no-op `run --once` flag was removed (run is already a single pass).
-
 
 ### 0.9
 
 Tier A configuration (files/inventory.yaml, files/rules/*.yaml in the chart) deployed as a ConfigMap mounted at /app/inventory.yaml and /app/rules; the Docker image no longer embeds inventory/rules, so updating them is a helm upgrade, not a rebuild. The no-op `run --once` flag was removed (run is already a single pass).
 
-
 ### 0.8
 
 CI image build switched from docker to podman (`podman build`; the Dockerfile is plain OCI, unchanged); no CI push yet, the image is pushed manually to the private registry with the operator's own key (a ci_push IAM application can be added later in the operator's Terraform registry configuration when CI push is needed).
-
 
 ### 0.7
 
 Default Mistral model pinned to mistral-large, alias of mistral-large-4-0 (config default and Helm values).
 
-
 ### 0.6
 
 Email channel routed through the Scaleway Transactional Email relay (smtp.tem.scaleway.com:587, STARTTLS, Project ID + IAM secret key), reused from the existing cluster setup; sender address constrained to the TEM-validated domain.
-
 
 ### 0.5
 
 SMS channel switched to the Free Mobile "Notifications par SMS" API (single recipient: the operator's own line; account login and API key via Kubernetes Secret); the generic HTTP gateway is kept as a fallback provider (CTI_SMS_PROVIDER=generic).
 
-
 ### 0.4
 
 M0 skeleton implemented; deployment packaged as a Helm chart (deploy/helm/cti-vuln-monit) replacing raw manifests; the daily snapshot CronJob calls the authenticated POST /v1/admin/snapshot endpoint instead of mounting the RWO PVC a second time; CI workflow (ruff, pytest, docker build, helm lint) added.
-
 
 ### 0.3
 
 hosting on the operator's existing Scaleway Kapsule cluster (PAR-2): Deployment + PVC + snapshot CronJob replace the standalone instance; Mistral access under the operator's Pro subscription; snapshot policy fixed at daily; cost model is storage-only.
 
-
 ### 0.2
 
 adds the Mistral AI analyzer; storage moves to SQLite + Scaleway Object Storage with an explicit data tier policy; webhook fast-ack path specified.
-
 
 ## 1. Context and constraints
 
@@ -359,6 +315,7 @@ header is validated against `CTI_MCP_ALLOWED_HOSTS` (DNS-rebinding protection;
 empty disables the check, for local testing only).
 
 Claude Desktop / MCP client configuration example:
+
 ```json
 {
   "mcpServers": {
@@ -370,6 +327,7 @@ Claude Desktop / MCP client configuration example:
   }
 }
 ```
+
 Exposed tools: `query_vulnerabilities`, `get_asset_exposure`,
 `get_alert_history`, `reload_inventory`, `list_sources`, `get_connector_log`,
 `list_assets`, `list_alerts`, `get_alert`.
@@ -388,10 +346,12 @@ webhooks are unaffected (graceful absence, section 6.4).
 ## 6.2 SMS channel production notes (Free Mobile)
 
 Error handling (issue #9):
+
 - 402 (rate limit): logged as a retryable `SmsError`; the notification row records the failure and a P0 immediately triggers the email fallback (subject suffixed "SMS indisponible", fallback noted in the row error) — the parallel email channel is never blocked.
 - 403 (wrong credentials / option not activated): logged as a non-retryable `SmsError` with an operator-facing message (check "Gérer mes options" on the subscription to activate "Notifications par SMS" and obtain the API key).
 
 Live validation procedure (requires the operator's real line, cannot run in CI):
+
 1. Activate "Notifications par SMS" in the Free Mobile subscriber account; copy the API key.
 2. Set `CTI_SMS_USER` (account login) and `CTI_SMS_PASSWORD` (API key) in the Helm secret.
 3. Simulate a P0 (e.g. inject the KEV-only record fixture for a CVE matched by an internet-facing inventory asset) and confirm the SMS arrives on the line within seconds.
@@ -401,7 +361,7 @@ Live validation procedure (requires the operator's real line, cannot run in CI):
 
 - Integration: official Python SDK, pinned to mistralai>=3,<4 (3.x = Speakeasy SDK; the client import is version-aware: top-level `Mistral` below 3.x, `mistralai.client.Mistral` in 3.x where the package became a namespace package; the <4 bound guards against the next breaking major); client Mistral(api_key=MISTRAL_API_KEY); access under the operator's Mistral Pro subscription; default model mistral-5-nano (1M context) with reasoning effort high, pinned in config; JSON-structured outputs.
 - Position in the pipeline: after matching. For P2/P3 the analysis runs before notification and may feed the P1 rule branch; for P0/P1 it runs after the immediate notification has been sent — the emergency send is never delayed by the AI call — and triggers one enriched re-send per channel (see section 7). Trigger: confirmed inventory matches only and digest drafting — never the full CVE stream.
-- Tasks and outputs: relevance_check (verdict + confidence, feeds false-positive filtering), http_exploitability (verdict + rationale, feeds the P1 rule branch), summary (one line for SMS, one paragraph for email), digest_draft (daily email synthesis). The summary also powers the enriched P0/P1 re-send ("<channel>_enriched" notifications, PRD FR-6).
+- Tasks and outputs: relevance_check (verdict + confidence, feeds false-positive filtering), http_exploitability (verdict + rationale, feeds the P1 rule branch), summary (one line for SMS, one paragraph for email), digest_draft (daily email synthesis). The summary also powers the enriched P0/P1 re-send (`<channel>_enriched` notifications, PRD FR-6).
 - Cost controls: content-hash cache (no re-analysis of unchanged input); daily usage budget with circuit breaker — when exceeded, the analyzer is bypassed for the rest of the day (subscription plans still carry rate limits); token usage recorded per analysis and exported as a metric.
 - Failure handling: API errors, timeouts, or budget exhaustion degrade the pipeline to keyword-only enrichment; no alert is blocked by AI unavailability.
 - Data minimization: only advisory text and asset metadata (kind, exposure) are sent; no hostnames, IP addresses, or credentials.
@@ -443,7 +403,7 @@ excluded from exposure views and the digest by default.
 
 Escalation: when new source data raises the priority of an existing alert (e.g., CVE enters KEV), the alert is superseded and a new notification is emitted for the higher priority only. A candidate that becomes confirmed creates a fresh alert and notifies (same FR-6 rule: new alert = notify).
 
-Enriched re-send (P0/P1, PRD U1): after the immediate SMS/email has been sent, the AI analysis (section 6) is awaited without blocking the send; when available, an enriched copy is re-sent once per (alert, channel) under the "<channel>_enriched" channel name — the SMS leads with the one-line AI summary, the email subject is suffixed "[AI]" and its body gains the AI summary paragraph. The FR-6 dedup applies to the enriched variant exactly like to the plain one; if the analysis fails or the budget is exhausted, no enriched copy is sent and nothing else is affected.
+Enriched re-send (P0/P1, PRD U1): after the immediate SMS/email has been sent, the AI analysis (section 6) is awaited without blocking the send; when available, an enriched copy is re-sent once per (alert, channel) under the `<channel>_enriched` channel name — the SMS leads with the one-line AI summary, the email subject is suffixed "[AI]" and its body gains the AI summary paragraph. The FR-6 dedup applies to the enriched variant exactly like to the plain one; if the analysis fails or the budget is exhausted, no enriched copy is sent and nothing else is affected.
 
 ## 8. Ingestion and webhook flows
 
@@ -684,7 +644,7 @@ cti-vuln-monit/
     storage/           # object_storage.py (S3 client), archive.py (JSONL raw archive), snapshots.py
   deploy/helm/cti-vuln-monit/  # Chart.yaml, values.yaml, templates/ (deployment, pvc, secret, service, ingress, cronjob)
   deploy/grafana/        # ready-to-import Grafana dashboard for the Cockpit metrics (cti-vuln-monit-business-metrics.json)
-  .github/workflows/   # ci.yml: ruff lint, pytest, helm lint + template, MCP smoke tests; podman build on the default branch only
+  .github/workflows/   # ci.yml: ruff, Markdown lint, pytest, helm lint + template, MCP smoke tests; podman build on the default branch only
   deploy/helm/cti-vuln-monit/values.yaml  # Tier A lives in the tierA block; deployed as a ConfigMap (inventory.yaml + rules/*.yaml)
   tests/               # conftest.py, test_priority.py, test_match.py, test_webhook.py
   docker-compose.yml   # single app service, for local parity
@@ -701,8 +661,8 @@ cti-vuln-monit/
 
 ## 16. Sources
 
-- Scaleway Virtual Instances pricing (context; compute now reused from the existing cluster): https://www.scaleway.com/en/pricing/virtual-instances/
-- Scaleway Storage pricing (Object Storage and Block Storage): https://www.scaleway.com/fr/tarifs/storage/ (Object Storage One Zone about 0.00803 EUR/GB/month, Glacier about 0.00254 EUR/GB/month, 75 GB free egress; Block Storage on the order of 0.10 EUR/GB/month per third-party reviews of the official page)
-- Scaleway Transactional Email SMTP configuration (relay smtp.tem.scaleway.com, ports 587 STARTTLS / 2465 TLS, Project ID as username, IAM secret key as password): https://www.scaleway.com/en/docs/transactional-email/reference-content/smtp-configuration/
-- Mistral AI SDK documentation: https://docs.mistral.ai/resources/sdks and https://github.com/mistralai/client-python (pip install mistralai, Mistral client, model identifiers such as mistral-5-nano)
+- [Scaleway Virtual Instances pricing](https://www.scaleway.com/en/pricing/virtual-instances/): context; compute now reused from the existing cluster.
+- [Scaleway Storage pricing](https://www.scaleway.com/fr/tarifs/storage/): Object Storage One Zone about 0.00803 EUR/GB/month, Glacier about 0.00254 EUR/GB/month, 75 GB free egress; Block Storage on the order of 0.10 EUR/GB/month per third-party reviews of the official page.
+- [Scaleway Transactional Email SMTP configuration](https://www.scaleway.com/en/docs/transactional-email/reference-content/smtp-configuration/): relay smtp.tem.scaleway.com, ports 587 STARTTLS / 2465 TLS, Project ID as username, IAM secret key as password.
+- Mistral AI SDK documentation: [SDK resources](https://docs.mistral.ai/resources/sdks) and [Python client](https://github.com/mistralai/client-python) (pip install mistralai, Mistral client, model identifiers such as mistral-5-nano).
 - Prices are indicative, pre-tax, and subject to change; the NFR-8 storage-only budget target absorbs minor price drift.

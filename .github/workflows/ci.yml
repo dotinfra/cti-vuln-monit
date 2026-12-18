@@ -14,17 +14,19 @@ concurrency:
 
 jobs:
   lint:
-    # Lightweight (ruff only): single-CPU slim runner is enough.
+    # Lightweight (ruff and Markdown): single-CPU slim runner is enough.
     runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15"
-      - name: Install ruff
-        run: pip install ruff
-      - name: Lint
+      - name: Install lint tools
+        run: pip install -e ".[dev]"
+      - name: Ruff
         run: ruff check .
+      - name: Markdown
+        run: pymarkdown --strict-config --config .pymarkdownlnt.json scan --recurse --respect-gitignore .
 
   test:
     runs-on: ubuntu-26.04
