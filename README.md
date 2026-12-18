@@ -9,6 +9,8 @@ Status: M0 skeleton — specification in [docs/prd.md](docs/prd.md) (v0.5) and [
 
 ## Quickstart
 
+Use Python 3.15 or later. Use `uv` 0.14.0 or later.
+
 ```bash
 uv sync --all-extras        # dev venv from the committed uv.lock (or: pip install -e ".[dev,s3,mcp]")
 pytest

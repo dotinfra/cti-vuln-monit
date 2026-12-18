@@ -39,7 +39,7 @@ updates:
   # Base Docker image: debian:trixie-slim (floating tag, refreshed digest)
   # and the "# syntax=docker/dockerfile:1" directive.
   # Outside Dependabot scope: PYTHON_VERSION=3.15.3 (ENV) and
-  # "pip install uv==0.11.13" in the Dockerfile.
+  # "pip install uv==0.14.0" in the Dockerfile.
   - package-ecosystem: "docker"
     directory: "/"
     target-branch: "main"

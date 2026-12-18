@@ -417,6 +417,7 @@ podman compose up --build
 
 ## 9. CI, lockfile and image
 
+Use Python 3.15 or later. Use `uv` 0.14.0 or later.
 Dependencies are locked in `uv.lock` (`uv lock`, commit it; `uv sync --all-extras`
 reproduces the dev venv). The Docker image is built **from the lockfile**: the
 Dockerfile installs `uv` and runs `uv sync --locked --extra s3 --extra mcp`

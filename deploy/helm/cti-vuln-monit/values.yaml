@@ -202,7 +202,7 @@ secrets:
 snapshot:
   enabled: true
   schedule: "30 3 * * *"
-  curlImage: curlimages/curl:8.10.1
+  curlImage: curlimages/curl:8.24.0
   # Secret holding CTI_API_TOKEN for the snapshot CronJob. Empty = the
   # chart-managed secret; set it when the token comes from externalSecretName.
   apiTokenSecretName: ""
